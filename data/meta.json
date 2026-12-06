@@ -1,15 +1,14 @@
 {
- "updatedAt": "2026-12-06T19:25:15Z",
- "jackpot645": 31440357500,
+ "updatedAt": "2026-12-06T19:40:29Z",
+ "jackpot645": 36187252500,
  "jackpot655": 63338488500,
- "jackpotAt": "2026-12-05",
+ "jackpotAt": "2026-12-06",
  "info": {
   "645": {
    "id": 1598,
    "date": "2026-12-06",
-   "jackpot": 31440357500,
-   "winners": null,
-   "tries": 1
+   "jackpot": 36187252500,
+   "winners": 0
   },
   "655": {
    "id": 1433,
