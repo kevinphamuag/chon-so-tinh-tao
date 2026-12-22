@@ -28,8 +28,10 @@ UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like 
 GEMINI = "https://generativelanguage.googleapis.com/v1beta/"
 KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 APP_URL = "https://kevinphamuag.github.io/chon-so-tinh-tao/"
-# ntfy.sh topic the phone subscribes to; jackpot news is public, so the name need not be secret
-NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "").strip() or "chonso-xaaj3p2elfs6"
+# This default topic is readable by anyone who reads this repo, so it only gets public news.
+# Results of the owner's own tickets need the private topic in the NTFY_TOPIC secret.
+PRIVATE_TOPIC = os.environ.get("NTFY_TOPIC", "").strip()
+NTFY_TOPIC = PRIVATE_TOPIC or "chonso-xaaj3p2elfs6"
 NTFY_SERVER = (os.environ.get("NTFY_SERVER", "").strip() or "https://ntfy.sh").rstrip("/") + "/"
 NTFY_TOKEN = os.environ.get("NTFY_TOKEN", "").strip()
 
@@ -235,15 +237,15 @@ def money_vn(v):
     return format(int(v), ",").replace(",", ".") + " đ"
 
 
-def notify(title, message, tags=None):
-    """Push a phone notification through ntfy.sh."""
+def notify(title, message, tags=None, hash_="", priority=4, private=False):
+    """Push a phone notification through ntfy.sh. `private` keeps the title out of the public run log."""
     body = json.dumps({"topic": NTFY_TOPIC, "title": title, "message": message, "tags": tags or [],
-                       "priority": 4, "click": APP_URL}).encode()
+                       "priority": priority, "click": APP_URL + hash_}).encode()
     headers = {"Content-Type": "application/json"}
     if NTFY_TOKEN:
         headers["Authorization"] = "Bearer " + NTFY_TOKEN
     st, out = fetch(NTFY_SERVER, data=body, headers=headers)
-    log("  Gửi thông báo (%s): %s" % (st, title))
+    log("  Gửi thông báo (%s): %s" % (st, "kết quả vé" if private else title))
     return st == 200
 
 
@@ -463,9 +465,14 @@ def main():
 
     try:
         import tickets
-        tickets.check(draws, meta, notify)
+        tickets.check(draws, meta, notify, private=bool(PRIVATE_TOPIC))
     except Exception as e:  # never let ticket alerts break the results update
-        log("Kiểm tra vé lỗi: %s" % e)
+        log("Kiểm tra vé lỗi: %s" % type(e).__name__)
+    try:
+        import pick
+        pick.run(draws, meta, vn_now(), notify)
+    except Exception as e:
+        log("Bộ số hôm nay lỗi: %s" % e)
 
     if changed:
         meta["updatedAt"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

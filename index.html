@@ -91,6 +91,7 @@ button { cursor: pointer; }
 .plus { color: var(--muted); font-weight: 600; padding-inline: 2px; }
 
 .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 9px 14px; font-weight: 600; font-size: 14px; }
+a.btn { text-decoration: none; display: inline-block; text-align: center; }
 .btn.primary { background: var(--game); border-color: var(--game); color: var(--on-game); padding: 12px 18px; font-size: 15px; }
 .btn.ghost { background: transparent; }
 .btn.sm { padding: 6px 10px; font-size: 13px; border-radius: 8px; }
@@ -256,7 +257,7 @@ const S = {
   count: Number(load("count", "3")) || 3,
   extra: { "645": [], "655": [] }, meta: null,
   generated: [], picks: [], tickets: [], ticketsReady: false, confirmDel: null,
-  smsText: "", adminOpen: false, aiKey: load("aikey", ""), chat: [], aiBusy: false, aiDraft: "",
+  smsText: "", dailyPicks: [], adminOpen: false, aiKey: load("aikey", ""), chat: [], aiBusy: false, aiDraft: "",
   calc: { k: 1, m: 52, j: "" }, sel: null
 };
 if (!GAMES[S.game]) S.game = "645";
@@ -539,9 +540,59 @@ function ticketRow(nums, i, src) {
     '<button class="btn sm ghost" data-act="copy" data-i="' + i + '">Chép</button></div></div>';
 }
 
+/* ---------- Today's suggested ticket ---------- */
+function smsText(g, n) { return g + " K1 S " + n.map(pad).join(" "); }
+function todayCard() {
+  const p = S.dailyPicks[S.dailyPicks.length - 1];
+  if (!p) return "";
+  const G = GAMES[p.g], now = vnNow(), isToday = p.date === isoOf(now), tone = p.g === "645" ? "mega" : "power";
+  const open = isToday && now.getHours() * 60 + now.getMinutes() < 17 * 60 + 30;
+  const bought = S.tickets.some(t => t.src === "sms" && ticketKey(t) === p.g + "|" + p.date + "|" + p.n.join(","));
+  const d = draws(p.g).find(x => x.date === p.date);
+  let h = '<section class="card stack" id="homnay" style="gap:12px;--game:var(--' + tone + ');--game-soft:var(--' + tone + '-soft)"><div class="row between"><h2>' +
+    (isToday ? "Bộ số hôm nay" : "Bộ số gần nhất") + '</h2><span class="chip" style="background:var(--game-soft);color:var(--game)">' + G.name + " #" + pad(p.ky).padStart(5, "0") + "</span></div>";
+  h += '<div class="balls">' + p.n.map(n => ball(n, d && !d.n.includes(n) ? "miss" : "")).join("") + "</div>";
+  if (d) {
+    const pz = prizeFor(p.g, p.n, d);
+    h += '<p class="p">Quay ' + dmy(p.date) + ": trùng " + pz.m + " số, <b>" + (pz.name ? pz.name + (pz.jackpot ? "" : " " + money(pz.value)) : "không trúng") + "</b>.</p>";
+  } else {
+    h += '<p class="lead">Quay ' + dowOf(p.date).toLowerCase() + " " + dmy(p.date) + ". Vé 10.000 đ trung bình thu về khoảng <b>" + money(p.ev) + "</b> khi jackpot khoảng " + money(p.jackpot) + ".</p>";
+    if (bought) h += '<div><span class="chip bought">✓ Đã mua</span></div>';
+    else if (open) h += '<div class="row"><a class="btn primary" href="sms:9969?&body=' + encodeURIComponent(smsText(p.g, p.n)) + '">Soạn tin mua · 10.000 đ</a><button class="btn" data-act="copysms">Chép tin nhắn</button></div>' +
+      '<p class="small muted p">Nút này mở sẵn tin nhắn gửi 9969. Bạn bấm Gửi thì vé mới được mua.</p>';
+    else if (isToday) h += '<p class="small muted p">Sát giờ quay nên nút mua đã đóng. Kết quả có sau 18:00.</p>';
+  }
+  if (!isToday) h += '<p class="small muted p">Bộ số tiếp theo có vào sáng ngày quay. Thứ Hai không có kỳ quay.</p>';
+  const done = S.dailyPicks.filter(x => "m" in x), wins = done.filter(x => x.prize);
+  if (done.length) h += '<p class="small muted p">Đã đề xuất ' + done.length + " bộ có kết quả: trúng " + wins.length + " lần. Mua hết thì bỏ ra " + money(done.length * PRICE) + ", thu về " + money(wins.reduce((a, x) => a + x.value, 0)) + (wins.some(x => /^Jackpot/.test(x.prize)) ? " cộng Jackpot" : "") + ".</p>";
+  return h + '<details class="more"><summary>Bộ này được chọn thế nào?</summary><div class="stack small" style="gap:8px">' +
+    '<p class="p">Máy chọn ngẫu nhiên rồi bỏ các bộ nhiều người hay mua, để nếu trúng thì ít phải chia giải. Khả năng trúng Jackpot vẫn là ' + oneIn(1 / G.total) + ", như mọi bộ khác.</p>" +
+    '<p class="p">Đã thử 23 cách chọn (số nóng, số lạnh, lâu chưa ra, cặp hay đi cùng, giữ một bộ cố định…) trên hơn 1.100 kỳ mỗi loại. Không cách nào hơn chọn ngẫu nhiên.</p>' +
+    '<p class="p">Theo một dãy lâu dài hay đổi mỗi ngày đều như nhau. App đổi mỗi ngày để bạn bỏ kỳ nào cũng được, không phải lo “lỡ đúng hôm không mua”.</p></div></details></section>';
+}
+
+/* ---------- Money spent on bought tickets ---------- */
+function ledgerCard() {
+  const mine = S.tickets.filter(t => t.src === "sms");
+  if (!mine.length) return "";
+  const month = isoOf(vnNow()).slice(0, 7);
+  let spent = 0, spentMonth = 0, won = 0, wins = 0, jackpot = false;
+  for (const t of mine) {
+    const price = comb(t.n.length, 6) * PRICE, d = draws(t.g).find(x => x.date === t.target);
+    spent += price;
+    if (t.target.slice(0, 7) === month) spentMonth += price;
+    if (d) { const z = checkTicket(t.g, t.n, d); if (z.value) { wins++; won += z.value; if (z.jackpot) jackpot = true; } }
+  }
+  const net = won - spent, cell = (k, v) => '<div class="stat"><div class="k">' + k + '</div><div class="v">' + v + "</div></div>";
+  return '<section class="card stack" style="gap:10px"><h2>Sổ chi tiêu</h2><div class="stats">' +
+    cell("Đã mua (" + mine.length + " vé)", money(spent)) + cell("Tháng này", money(spentMonth)) +
+    cell("Trúng (" + wins + " vé)", money(won)) + cell(net < 0 ? "Đang lỗ" : "Đang lời", money(Math.abs(net))) + "</div>" +
+    '<p class="small muted p">Chỉ tính vé có tin nhắn mua trong app này, trước thuế.' + (jackpot ? " Jackpot tính theo mức tối thiểu." : "") + "</p></section>";
+}
+
 function viewPick() {
   const g = S.game, G = GAMES[g];
-  let h = '<section class="card stack" style="gap:12px"><div><h2>Chọn nhanh</h2><p class="lead">Máy chọn ngẫu nhiên, sau đó loại các bộ số nhiều người hay chọn: ngày sinh, dãy liên tiếp, số đẹp, bộ đã từng trúng.</p></div>' +
+  let h = todayCard() + '<section class="card stack" style="gap:12px"><div><h2>Chọn nhanh</h2><p class="lead">Máy chọn ngẫu nhiên, sau đó loại các bộ số nhiều người hay chọn: ngày sinh, dãy liên tiếp, số đẹp, bộ đã từng trúng.</p></div>' +
     '<div class="row between"><div class="seg" role="group" aria-label="Số vé">' + [1, 3, 5].map(c => '<button type="button" data-count="' + c + '" aria-pressed="' + (S.count === c) + '">' + c + " vé</button>").join("") + "</div>" +
     '<button class="btn primary" data-act="gen">Chọn số cho tôi</button></div>';
   if (S.generated.length) h += '<div id="gen">' + S.generated.map((t, i) => ticketRow(t, i, "gen")).join("") + "</div>";
@@ -717,7 +768,7 @@ function viewTickets() {
   if (!S.tickets.length) {
     return smsCard() + '<section class="card stack" style="gap:10px"><h2>Chưa có vé nào</h2><p class="lead">Dán tin nhắn mua vé ở trên, hoặc vào mục Chọn số rồi bấm “Lưu vé”. App sẽ tự dò kết quả khi có kỳ quay mới.</p><div><button class="btn" data-tab-go="pick">Đi tới Chọn số</button></div>' + storageNote() + "</section>";
   }
-  let h = smsCard() + '<section class="card"><div class="row between" style="margin-bottom:6px"><h2>Vé đã lưu</h2><span class="small muted">' + S.tickets.length + " vé</span></div>";
+  let h = smsCard() + ledgerCard() + '<section class="card"><div class="row between" style="margin-bottom:6px"><h2>Vé đã lưu</h2><span class="small muted">' + S.tickets.length + " vé</span></div>";
   for (const t of S.tickets) {
     const D = draws(t.g), d = D.find(x => x.date === t.target), G = GAMES[t.g];
     let status, chip, nums;
@@ -1026,6 +1077,8 @@ function aiContext(fresh) {
   };
   if (S.picks.length === 6) { const p = popularity(g, S.picks); ctx.bo_so_dang_tu_chon = { so: [...S.picks].sort((a, b) => a - b), muc_pho_bien: p.label, ly_do: p.reasons }; }
   if (fresh) ctx.ve_app_vua_tao_ngau_nhien = fresh.map(t => ({ so: t, muc_pho_bien: popularity(g, t).label }));
+  const daily = S.dailyPicks.filter(p => p.g === g).slice(-1)[0];
+  if (daily) ctx.bo_so_app_de_xuat = { ngay: daily.date, so: daily.n, cach_chon: "ngẫu nhiên, tránh bộ nhiều người mua; không có khả năng trúng cao hơn bộ khác" };
   const mine = S.tickets.filter(t => t.g === g).slice(0, 10);
   if (mine.length) ctx.ve_da_luu = mine.map(t => { const d = D.find(x => x.date === t.target); const pz = d ? prizeFor(g, t.n, d) : null; return { so: t.n, ky_ngay: t.target, ket_qua: pz ? (pz.name || "không trúng") + ", trùng " + pz.m : "chưa quay" }; });
   return ctx;
@@ -1126,6 +1179,11 @@ document.addEventListener("click", e => {
       const f = document.getElementById("pickform");
       if (f) f.closest("section").scrollIntoView({ behavior: "smooth", block: "start" });
     }
+  }
+  else if (act === "copysms") {
+    const p = S.dailyPicks[S.dailyPicks.length - 1], text = smsText(p.g, p.n);
+    try { navigator.clipboard.writeText(text).then(() => toast("Đã chép: " + text), () => toast("Không chép được. Soạn: " + text)); }
+    catch (e) { toast("Không chép được. Soạn: " + text); }
   }
   else if (act === "copy") {
     const t = S.generated[Number(b.dataset.i)];
@@ -1228,8 +1286,8 @@ async function start() {
   S.tickets = localTickets();
   S.extra = localExtra();
   try {
-    const [raw, meta] = await Promise.all([getJSON("data/draws.json"), getJSON("data/meta.json").catch(() => null)]);
-    setBase(raw); S.meta = meta;
+    const [raw, meta, daily] = await Promise.all([getJSON("data/draws.json"), getJSON("data/meta.json").catch(() => null), getJSON("data/picks.json").catch(() => [])]);
+    setBase(raw); S.meta = meta; S.dailyPicks = Array.isArray(daily) ? daily : [];
   } catch (e) {
     document.getElementById("latest").innerHTML = '<p class="p">Không tải được dữ liệu. Kiểm tra mạng rồi mở lại app.</p>';
     return;
@@ -1246,6 +1304,8 @@ async function start() {
       return;
     }
   } catch (e) {}
+  if (location.hash === "#homnay") S.tab = "pick";
+  if (location.hash === "#ve") S.tab = "tickets";
   render();
 }
 start();
