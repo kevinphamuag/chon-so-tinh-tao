@@ -257,7 +257,7 @@ const S = {
   count: Number(load("count", "3")) || 3,
   extra: { "645": [], "655": [] }, meta: null,
   generated: [], picks: [], tickets: [], ticketsReady: false, confirmDel: null,
-  smsText: "", dailyPicks: [], adminOpen: false, aiKey: load("aikey", ""), chat: [], aiBusy: false, aiDraft: "",
+  smsText: "", dailyPicks: [], adminOpen: false, aiKey: load("aikey", ""), ready: false, syncState: "", chat: [], aiBusy: false, aiDraft: "",
   calc: { k: 1, m: 52, j: "" }, sel: null
 };
 if (!GAMES[S.game]) S.game = "645";
@@ -962,7 +962,7 @@ function smsCard() {
     '<textarea id="sms-input" rows="3" style="width:100%;border:1px solid var(--line);background:var(--surface-2);border-radius:12px;padding:10px 12px;font:inherit;font-size:16px;color:var(--ink);resize:vertical" placeholder="Dán tin nhắn vào đây">' + esc(S.smsText) + "</textarea>" +
     '<div id="sms-preview">' + smsPreview() + "</div>" +
     '<div class="row"><button class="btn" data-act="smspaste">Dán và lưu</button><button class="btn primary" data-act="smssave"' + (parseSMS(S.smsText).length ? "" : " disabled") + ">Lưu vé</button>" +
-    (S.smsText ? '<button class="btn ghost" data-act="smsclear">Xóa</button>' : "") + "</div></section>";
+    (S.smsText ? '<button class="btn ghost" data-act="smsclear">Xóa</button>' : "") + "</div>" + syncNote() + "</section>";
 }
 
 /* ---------- Tickets storage ---------- */
@@ -973,6 +973,52 @@ async function saveTicket(nums) {
   const t = { id: "t" + Date.now().toString(36) + rnd(1e6).toString(36), g: S.game, n: [...nums].sort((a, b) => a - b), savedAt: now, target: targetFor(S.game, now) };
   S.tickets = [t].concat(S.tickets); setLocalTickets(S.tickets);
   toast("Đã lưu vé cho kỳ " + dmy(t.target)); render();
+}
+
+/* Tickets the Shortcut sent to GitHub: encrypted with the Gemini key, so only an app holding the same key can read them. */
+const TICKETS_URL = "https://raw.githubusercontent.com/kevinphamuag/chon-so-tinh-tao/main/data/tickets.enc";
+async function decryptTickets(b64, key) {
+  const enc = new TextEncoder(), raw = Uint8Array.from(atob(b64.trim()), c => c.charCodeAt(0));
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode("chon-so-tinh-tao/" + key.trim())));
+  const pass = Array.from(hash, x => x.toString(16).padStart(2, "0")).join("");
+  const base = await crypto.subtle.importKey("raw", enc.encode(pass), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: raw.slice(8, 16), iterations: 200000 }, base, 384);
+  const aes = await crypto.subtle.importKey("raw", bits.slice(0, 32), "AES-CBC", false, ["decrypt"]);
+  const out = await crypto.subtle.decrypt({ name: "AES-CBC", iv: bits.slice(32, 48) }, aes, raw.slice(16));
+  return JSON.parse(new TextDecoder().decode(out));
+}
+let syncAt = 0;
+async function syncTickets(force) {
+  if (!S.ready || (!force && Date.now() - syncAt < 60000)) return;
+  syncAt = Date.now();
+  const before = S.syncState;
+  let r = null;
+  if (!S.aiKey) S.syncState = "nokey";
+  else {
+    let blob = null;
+    try { const res = await fetch(TICKETS_URL, { cache: "no-store" }); if (res.ok) blob = await res.text(); } catch (e) {}
+    if (blob == null) S.syncState = "offline";
+    else try {
+      const list = (await decryptTickets(blob, S.aiKey)).map(t => ({ g: t.g, n: t.n, ky: t.ky, target: t.date || drawDateFor(t.g, t.ky) })).filter(t => GAMES[t.g] && t.target);
+      // each server ticket is brought in once, so one deleted here does not come back
+      let seen = []; try { seen = JSON.parse(load("synced", "[]")); } catch (e) {}
+      const fresh = list.filter(t => !seen.includes(ticketKey(t)));
+      if (fresh.length) { r = importTickets(fresh); save("synced", JSON.stringify(list.map(ticketKey))); }
+      S.syncState = "ok";
+    } catch (e) { S.syncState = "badkey"; }
+  }
+  const changed = r && (r.added || r.confirmed), typing = /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || "");
+  if (!typing && (changed || (S.tab === "tickets" && S.syncState !== before))) render();
+  if (changed) toast(importMsg(r));
+}
+function syncNote() {
+  const m = {
+    ok: "Vé mà máy chủ nhận được từ Phím tắt sẽ tự hiện ở đây.",
+    nokey: "Muốn vé tự hiện ở đây, hãy nhập khóa Gemini trong mục Hỏi AI (đúng khóa đã đặt trên GitHub).",
+    badkey: "Chưa tự lấy được vé: khóa Gemini trong app khác khóa đã đặt trên GitHub.",
+    offline: "Chưa kết nối được máy chủ để lấy vé. App sẽ thử lại khi bạn mở lại."
+  }[S.syncState];
+  return m ? '<p class="small muted p">' + m + "</p>" : "";
 }
 async function deleteTicket(id) {
   S.confirmDel = null;
@@ -1035,7 +1081,7 @@ async function saveKey() {
   try {
     save("aimodel", "");
     await pickModel(key);
-    S.aiKey = key; save("aikey", key); render(); toast("Đã bật trợ lý AI");
+    S.aiKey = key; save("aikey", key); render(); toast("Đã bật trợ lý AI"); syncTickets(true);
   } catch (e) { msg.textContent = e.message; }
 }
 async function pickModel(key) {
@@ -1293,6 +1339,7 @@ async function start() {
     return;
   }
   invalidate();
+  S.ready = true;
   try {
     const q = new URLSearchParams(location.search).get("sms");
     if (q) {
@@ -1308,9 +1355,9 @@ async function start() {
   if (location.hash === "#ve") S.tab = "tickets";
   render();
 }
-start();
+start().then(() => syncTickets());
 if (!/[?&]sms=/.test(location.search)) checkUpdate();
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { checkUpdate(); syncTickets(); } });
 })();
 </script>
 

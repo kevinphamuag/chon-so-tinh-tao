@@ -10,7 +10,7 @@ App chọn số Vietlott **Mega 6/45** và **Power 6/55**: chọn bộ số ít 
 - `data/draws.json`, `data/meta.json`: kết quả các kỳ quay và jackpot hiện tại.
 - `scripts/update.py`: lấy kết quả mới. GitHub Actions (`.github/workflows/update.yml`) chạy nó nhiều lần mỗi ngày, lưu dữ liệu mới và đăng lại app lên GitHub Pages.
 - `scripts/pick.py`: mỗi sáng có kỳ quay, đề xuất một bộ số ngẫu nhiên ít người chọn và ghi lại kết quả vào `data/picks.json`. App chỉ mở sẵn tin nhắn mua, người dùng tự bấm Gửi.
-- `scripts/tickets.py`: vé đã mua do Phím tắt trên iPhone gửi lên, lưu mã hóa trong `data/tickets.enc`.
+- `scripts/tickets.py`: vé đã mua do Phím tắt trên iPhone gửi lên, lưu mã hóa trong `data/tickets.enc`. App có cùng khóa Gemini sẽ tự giải mã và hiện các vé này.
 
 Nguồn dữ liệu: bộ dữ liệu [vietvudanh/vietlott-data](https://github.com/vietvudanh/vietlott-data), rồi các trang kết quả (đọc bằng Gemini), rồi Gemini kèm Google Search. Một kỳ mới chỉ được ghi khi nguồn tin cậy có nó hoặc hai nguồn khác nhau khớp đủ ngày và số.
 
