@@ -45,8 +45,22 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TICKETS_KEY: ${{ secrets.TICKETS_KEY }}
-        run: python3 scripts/tickets.py add
+        # Chỉ lưu vé rồi đẩy lên ngay. Nếu lượt khác vừa ghi thì lấy bản mới nhất và thêm lại vé, để không mất vé.
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3 4 5; do
+            python3 scripts/tickets.py add
+            if [ -z "$(git status --porcelain -- data/tickets.enc)" ]; then exit 0; fi
+            git add data/tickets.enc
+            git commit -q -m "Cập nhật dữ liệu"
+            git push -q && exit 0
+            sleep 2
+            git fetch -q origin main && git reset -q --hard origin/main
+          done
+          exit 1
       - name: Lấy kết quả mới
+        if: github.event_name != 'repository_dispatch'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
@@ -55,13 +69,15 @@ jobs:
           TICKETS_KEY: ${{ secrets.TICKETS_KEY }}
         run: python3 scripts/update.py ${{ inputs.probe && '--probe' || '' }} ${{ inputs.test_notify && '--test-notify' || '' }}
       - name: Lưu dữ liệu mới
+        if: github.event_name != 'repository_dispatch'
+        # -X ours: khi trùng chỗ sửa thì giữ bản đã có trên main (ví dụ vé vừa được lưu)
         run: |
           if [ -z "$(git status --porcelain -- data)" ]; then echo "Không có gì mới."; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data
           git commit -m "Cập nhật kết quả $(TZ=Asia/Ho_Chi_Minh date +%d/%m/%Y)"
-          for i in 1 2 3; do git pull --rebase -q origin main && git push && exit 0; sleep 5; done; exit 1
+          for i in 1 2 3; do git pull --rebase -X ours -q origin main && git push && exit 0; sleep 5; done; exit 1
 
   deploy:
     needs: update
