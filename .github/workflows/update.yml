@@ -78,6 +78,10 @@ jobs:
           NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
           TICKETS_KEY: ${{ secrets.TICKETS_KEY }}
         run: |
+          if [ "${{ inputs.probe || inputs.test_notify }}" != "true" ]; then
+            python3 scripts/update.py --fast   # báo và lưu ngay, không chờ Gemini
+            bash scripts/save.sh
+          fi
           python3 scripts/update.py ${{ inputs.probe && '--probe' || '' }} ${{ inputs.test_notify && '--test-notify' || '' }}
           bash scripts/save.sh
       - name: Chờ số người trúng Jackpot

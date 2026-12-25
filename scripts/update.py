@@ -29,7 +29,8 @@ DRAWS = os.path.join(ROOT, "data", "draws.json")
 META = os.path.join(ROOT, "data", "meta.json")
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
 GEMINI = "https://generativelanguage.googleapis.com/v1beta/"
-KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+# --fast: direct page reading only, so results go out before any slow Gemini call
+KEY = "" if "--fast" in sys.argv else os.environ.get("GEMINI_API_KEY", "").strip()
 APP_URL = "https://kevinphamuag.github.io/chon-so-tinh-tao/"
 # This default topic is readable by anyone who reads this repo, so it only gets public news.
 # Results of the owner's own tickets go to tickets.private_topic() instead, which only the app can show.
