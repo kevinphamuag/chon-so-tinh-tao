@@ -29,9 +29,8 @@ GEMINI = "https://generativelanguage.googleapis.com/v1beta/"
 KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 APP_URL = "https://kevinphamuag.github.io/chon-so-tinh-tao/"
 # This default topic is readable by anyone who reads this repo, so it only gets public news.
-# Results of the owner's own tickets need the private topic in the NTFY_TOPIC secret.
-PRIVATE_TOPIC = os.environ.get("NTFY_TOPIC", "").strip()
-NTFY_TOPIC = PRIVATE_TOPIC or "chonso-xaaj3p2elfs6"
+# Results of the owner's own tickets go to tickets.private_topic() instead, which only the app can show.
+NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "").strip() or "chonso-xaaj3p2elfs6"
 NTFY_SERVER = (os.environ.get("NTFY_SERVER", "").strip() or "https://ntfy.sh").rstrip("/") + "/"
 NTFY_TOKEN = os.environ.get("NTFY_TOKEN", "").strip()
 
@@ -238,8 +237,13 @@ def money_vn(v):
 
 
 def notify(title, message, tags=None, hash_="", priority=4, private=False):
-    """Push a phone notification through ntfy.sh. `private` keeps the title out of the public run log."""
-    body = json.dumps({"topic": NTFY_TOPIC, "title": title, "message": message, "tags": tags or [],
+    """Push a phone notification through ntfy.sh. `private` uses the owner's secret topic and keeps
+    the title out of the public run log."""
+    import tickets
+    topic = tickets.private_topic() if private else NTFY_TOPIC
+    if not topic:
+        return False
+    body = json.dumps({"topic": topic, "title": title, "message": message, "tags": tags or [],
                        "priority": priority, "click": APP_URL + hash_}).encode()
     headers = {"Content-Type": "application/json"}
     if NTFY_TOKEN:
@@ -347,6 +351,9 @@ def main():
     if "--test-notify" in sys.argv:
         notify("Thử thông báo Chọn Số Tỉnh Táo",
                "Bạn sẽ nhận thông báo như thế này khi có người trúng Jackpot 1 Mega 6/45 hoặc Power 6/55.", ["bell"])
+        notify("Kênh kết quả vé đã hoạt động",
+               "Sau mỗi kỳ quay, vé bạn mua trùng số nào, trúng hay không và được bao nhiêu tiền sẽ báo ở đây.",
+               ["ticket"], hash_="#ve", private=True)
     draws = json.load(open(DRAWS))
     meta = json.load(open(META)) if os.path.exists(META) else {}
     changed = False
@@ -465,7 +472,7 @@ def main():
 
     try:
         import tickets
-        tickets.check(draws, meta, notify, private=bool(PRIVATE_TOPIC))
+        tickets.check(draws, meta, notify)
     except Exception as e:  # never let ticket alerts break the results update
         log("Kiểm tra vé lỗi: %s" % type(e).__name__)
     try:

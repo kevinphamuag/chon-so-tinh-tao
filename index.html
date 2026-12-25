@@ -257,7 +257,7 @@ const S = {
   count: Number(load("count", "3")) || 3,
   extra: { "645": [], "655": [] }, meta: null,
   generated: [], picks: [], tickets: [], ticketsReady: false, confirmDel: null,
-  smsText: "", dailyPicks: [], adminOpen: false, aiKey: load("aikey", ""), ready: false, syncState: "", chat: [], aiBusy: false, aiDraft: "",
+  smsText: "", dailyPicks: [], adminOpen: false, aiKey: load("aikey", ""), ready: false, syncState: "", ntfyTopic: "", chat: [], aiBusy: false, aiDraft: "",
   calc: { k: 1, m: 52, j: "" }, sel: null
 };
 if (!GAMES[S.game]) S.game = "645";
@@ -977,10 +977,14 @@ async function saveTicket(nums) {
 
 /* Tickets the Shortcut sent to GitHub: encrypted with the Gemini key, so only an app holding the same key can read them. */
 const TICKETS_URL = "https://raw.githubusercontent.com/kevinphamuag/chon-so-tinh-tao/main/data/tickets.enc";
+async function sha256hex(text) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  return Array.from(h, x => x.toString(16).padStart(2, "0")).join("");
+}
+const ticketPass = key => sha256hex("chon-so-tinh-tao/" + key.trim());
 async function decryptTickets(b64, key) {
   const enc = new TextEncoder(), raw = Uint8Array.from(atob(b64.trim()), c => c.charCodeAt(0));
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode("chon-so-tinh-tao/" + key.trim())));
-  const pass = Array.from(hash, x => x.toString(16).padStart(2, "0")).join("");
+  const pass = await ticketPass(key);
   const base = await crypto.subtle.importKey("raw", enc.encode(pass), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: raw.slice(8, 16), iterations: 200000 }, base, 384);
   const aes = await crypto.subtle.importKey("raw", bits.slice(0, 32), "AES-CBC", false, ["decrypt"]);
@@ -1004,6 +1008,8 @@ async function syncTickets(force) {
       let seen = []; try { seen = JSON.parse(load("synced", "[]")); } catch (e) {}
       const fresh = list.filter(t => !seen.includes(ticketKey(t)));
       if (fresh.length) { r = importTickets(fresh); save("synced", JSON.stringify(list.map(ticketKey))); }
+      // same name as private_topic() in scripts/tickets.py
+      S.ntfyTopic = "ve-" + (await sha256hex("ntfy/" + await ticketPass(S.aiKey))).slice(0, 24);
       S.syncState = "ok";
     } catch (e) { S.syncState = "badkey"; }
   }
@@ -1018,7 +1024,12 @@ function syncNote() {
     badkey: "Chưa tự lấy được vé: khóa Gemini trong app khác khóa đã đặt trên GitHub.",
     offline: "Chưa kết nối được máy chủ để lấy vé. App sẽ thử lại khi bạn mở lại."
   }[S.syncState];
-  return m ? '<p class="small muted p">' + m + "</p>" : "";
+  if (!m) return "";
+  return '<p class="small muted p">' + m + "</p>" + (S.syncState !== "ok" ? "" :
+    '<details class="more"><summary>Nhận kết quả vé qua ntfy</summary><div class="stack small" style="gap:8px">' +
+    '<p class="p">Trong app ntfy, bấm <b>+</b>, dán tên kênh này rồi bấm <b>Subscribe</b>. Sau mỗi kỳ quay, kênh sẽ báo vé của bạn trùng số nào, trúng hay không.</p>' +
+    '<p class="p"><code style="word-break:break-all">' + esc(S.ntfyTopic) + '</code></p><div><button class="btn" data-act="copytopic">Chép tên kênh</button></div>' +
+    '<p class="p muted">Ai biết tên kênh đều đọc được kết quả vé, nên đừng gửi cho người khác.</p></div></details>');
 }
 async function deleteTicket(id) {
   S.confirmDel = null;
@@ -1225,6 +1236,10 @@ document.addEventListener("click", e => {
       const f = document.getElementById("pickform");
       if (f) f.closest("section").scrollIntoView({ behavior: "smooth", block: "start" });
     }
+  }
+  else if (act === "copytopic") {
+    try { navigator.clipboard.writeText(S.ntfyTopic).then(() => toast("Đã chép tên kênh"), () => toast("Không chép được. Chạm giữ tên kênh để chép.")); }
+    catch (e) { toast("Không chép được. Chạm giữ tên kênh để chép."); }
   }
   else if (act === "copysms") {
     const p = S.dailyPicks[S.dailyPicks.length - 1], text = smsText(p.g, p.n);

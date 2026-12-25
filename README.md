@@ -18,7 +18,7 @@ Nguồn dữ liệu: bộ dữ liệu [vietvudanh/vietlott-data](https://github.
 
 1. **Settings → Pages → Source: GitHub Actions.**
 2. **Settings → Secrets and variables → Actions → New repository secret**: tên `GEMINI_API_KEY`, giá trị là khóa lấy ở [aistudio.google.com](https://aistudio.google.com).
-3. Nên thêm secret `NTFY_TOPIC` (tên kênh ntfy riêng, khó đoán). Thiếu nó, kết quả vé chỉ được báo chung chung vì kênh mặc định nằm công khai trong kho này.
+3. Kết quả vé đã mua được báo qua một kênh ntfy riêng, tên suy ra từ khóa Gemini; xem tên trong app, mục Vé. Tin Jackpot và bộ số hôm nay đi qua kênh chung; muốn đổi kênh chung thì thêm secret `NTFY_TOPIC`.
 4. **Actions → Cập nhật kết quả và đăng app → Run workflow.**
 
 App nằm ở `https://<tên-tài-khoản>.github.io/chon-so-tinh-tao/`. Mở bằng Safari rồi chọn **Chia sẻ → Thêm vào MH chính** để dùng như một app.

@@ -31,6 +31,13 @@ def _passphrase():
     return hashlib.sha256(("chon-so-tinh-tao/" + seed).encode()).hexdigest()
 
 
+def private_topic():
+    """ntfy topic for the owner's ticket results. index.html derives the same name from the same key,
+    so it never has to be written down in this public repo. Do not print it: run logs are public."""
+    key = _passphrase()
+    return "ve-" + hashlib.sha256(("ntfy/" + key).encode()).hexdigest()[:24] if key else None
+
+
 def _openssl(args, data, key):
     env = dict(os.environ, TK=key)
     return subprocess.run(["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-iter", "200000", "-pass", "env:TK"] + args,
@@ -134,9 +141,8 @@ def money(v):
     return format(int(v), ",").replace(",", ".") + " đ"
 
 
-def check(draws, meta, notify, private=False):
-    """Notify the result of every stored ticket whose draw is now in `draws`. Returns True if tickets changed.
-    Without a private ntfy topic the message only says a result is out, never the numbers or a win."""
+def check(draws, meta, notify):
+    """Notify the result of every stored ticket whose draw is now in `draws`. Returns True if tickets changed."""
     tickets = load()
     if not tickets:
         return False
@@ -174,10 +180,6 @@ def check(draws, meta, notify, private=False):
             tags = ["tada", "moneybag"]
         else:
             title = "%s kỳ #%05d: vé của bạn không trúng" % (game, d[0])
-            tags = ["ticket"]
-        if not private:
-            title = "%s kỳ #%05d: đã có kết quả" % (game, d[0])
-            line = "Kết quả: %s\nMở app để dò vé của bạn. Muốn báo rõ trúng hay không ngay tại đây, hãy đặt kênh ntfy riêng." % drawn
             tags = ["ticket"]
         if notify(title, line, tags, hash_="#ve", private=True):
             t["notified"] = True
