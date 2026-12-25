@@ -13,6 +13,7 @@ import tickets
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STORE = os.path.join(ROOT, "data", "picks.json")
+TODAY = os.path.join(ROOT, "data", "today.txt")
 RNG = random.SystemRandom()
 LUCKY = {6, 8, 9, 38, 39}
 PRICE = 10_000
@@ -83,6 +84,20 @@ def settle(picks, draws):
             p.update(ky=d[0], m=len(set(p["n"]) & set(d[2:8])), prize=name, value=value or 0)
             changed = True
     return changed
+
+
+def publish(now):
+    """Write data/today.txt, which the owner's phone texts to 9969 once a day: the message buying today's
+    pick, or "-" when there is nothing to buy (no draw, sales closing, or a ticket for this draw exists)."""
+    text = "-"
+    p = next((p for p in load() if p["date"] == now.date().isoformat()), None)
+    if p and now.hour < CLOSE_HOUR:
+        owned = any(t["g"] == p["g"] and (t.get("date") == p["date"] or t.get("ky") == p["ky"]) for t in tickets.load())
+        if not owned:
+            text = "%s K1 S %s" % (p["g"], " ".join("%02d" % x for x in p["n"]))
+    if not os.path.exists(TODAY) or open(TODAY).read() != text:
+        with open(TODAY, "w") as f:
+            f.write(text)
 
 
 def run(draws, meta, now, notify):

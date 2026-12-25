@@ -478,6 +478,7 @@ def main():
     try:
         import pick
         pick.run(draws, meta, vn_now(), notify)
+        pick.publish(vn_now())
     except Exception as e:
         log("Bộ số hôm nay lỗi: %s" % e)
 

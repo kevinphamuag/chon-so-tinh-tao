@@ -232,6 +232,8 @@ if __name__ == "__main__":
             pair(str(payload["pair"]))
         else:
             add_from_sms(payload.get("sms") or os.environ.get("TICKET_SMS", ""))
+        import pick
+        pick.publish(dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=7))  # Vietnam time
     elif cmd == "list":
         for t in load():
             print(t)
