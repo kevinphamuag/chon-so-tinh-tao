@@ -514,7 +514,7 @@ function renderLatest() {
   if (cj && !(inf && inf.winners > 0)) h += '<div class="meta" style="margin-top:4px">' + jn + " kỳ tới cao hơn con số này và tăng dần theo số vé bán ra. Xem giá trị đang chạy trên app Vietlott.</div>";
   if (inf && g === "655" && inf.winners2 != null) h += '<div class="meta" style="margin-top:4px">Jackpot 2: ' + (inf.winners2 > 0 ? "<b>" + inf.winners2 + " vé trúng</b>" : "không ai trúng") + "</div>";
   const pending = pd && isoOf(pd) > last.date;
-  if (pending && !stale) h += '<div class="note" style="margin-top:10px">Kỳ #' + pad(last.id + 1).padStart(5, "0") + " (" + DOW[pd.getDay()] + " " + pad(pd.getDate()) + "/" + pad(pd.getMonth() + 1) + ") đã quay, app đang chờ cập nhật kết quả. Thường mất 1–3 tiếng.</div>";
+  if (pending && !stale) h += '<div class="note" style="margin-top:10px">Kỳ #' + pad(last.id + 1).padStart(5, "0") + " (" + DOW[pd.getDay()] + " " + pad(pd.getDate()) + "/" + pad(pd.getMonth() + 1) + ") đã quay, app đang chờ cập nhật kết quả. App tự lấy ngay khi có.</div>";
   h += '<div class="meta" style="margin-top:' + (cj ? 4 : 10) + 'px">Kỳ tới' + (stale ? "" : " #" + pad(last.id + (pending ? 2 : 1)).padStart(5, "0")) + ': <b>' + DOW[nd.getDay()] + " " + pad(nd.getDate()) + "/" + pad(nd.getMonth() + 1) + "</b> lúc 18:00 · Dữ liệu " + fmt(D.length) + " kỳ";
   if (S.meta && S.meta.updatedAt) h += " · cập nhật " + esc(new Date(S.meta.updatedAt).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }));
   h += "</div>";
@@ -541,11 +541,12 @@ function ticketRow(nums, i, src) {
 }
 
 /* ---------- Today's suggested ticket ---------- */
+const MIN_JACKPOT = 35e9;  // same rule as scripts/pick.py
 function smsText(g, n) { return g + " K1 S " + n.map(pad).join(" "); }
 function todayCard() {
   const p = S.dailyPicks[S.dailyPicks.length - 1];
   if (!p) return "";
-  const G = GAMES[p.g], now = vnNow(), isToday = p.date === isoOf(now), tone = p.g === "645" ? "mega" : "power";
+  const G = GAMES[p.g], now = vnNow(), isToday = (p.buy || p.date) === isoOf(now), tone = p.g === "645" ? "mega" : "power";
   const open = isToday && now.getHours() * 60 + now.getMinutes() < 17 * 60 + 30;
   const bought = S.tickets.some(t => t.src === "sms" && ticketKey(t) === p.g + "|" + p.date + "|" + p.n.join(","));
   const d = draws(p.g).find(x => x.date === p.date);
@@ -560,12 +561,14 @@ function todayCard() {
     if (bought) h += '<div><span class="chip bought">✓ Đã mua</span></div>';
     else if (open) h += '<div class="row"><a class="btn primary" href="sms:9969?&body=' + encodeURIComponent(smsText(p.g, p.n)) + '">Soạn tin mua · 10.000 đ</a><button class="btn" data-act="copysms">Chép tin nhắn</button></div>' +
       '<p class="small muted p">Nút này mở sẵn tin nhắn gửi 9969. Bạn bấm Gửi thì vé mới được mua.</p>';
-    else if (isToday) h += '<p class="small muted p">Sát giờ quay nên nút mua đã đóng. Kết quả có sau 18:00.</p>';
+    else if (isToday) h += '<p class="small muted p">Hết giờ mua hôm nay nên nút mua đã đóng.</p>';
   }
-  if (!isToday) h += '<p class="small muted p">Bộ số tiếp theo có vào sáng ngày quay. Thứ Hai không có kỳ quay.</p>';
+  if (!isToday) h += '<p class="small muted p">' +
+    (currentJ("645") < MIN_JACKPOT && currentJ("655") < MIN_JACKPOT ? "Cả hai jackpot đang dưới 35 tỷ nên tạm dừng mua." : "Bộ số tiếp theo có vào buổi sáng. Thứ Hai không có kỳ quay nên nghỉ.") + "</p>";
   const done = S.dailyPicks.filter(x => "m" in x), wins = done.filter(x => x.prize);
   if (done.length) h += '<p class="small muted p">Đã đề xuất ' + done.length + " bộ có kết quả: trúng " + wins.length + " lần. Mua hết thì bỏ ra " + money(done.length * PRICE) + ", thu về " + money(wins.reduce((a, x) => a + x.value, 0)) + (wins.some(x => /^Jackpot/.test(x.prize)) ? " cộng Jackpot" : "") + ".</p>";
   return h + '<details class="more"><summary>Bộ này được chọn thế nào?</summary><div class="stack small" style="gap:8px">' +
+    '<p class="p"><b>Mua loại nào:</b> jackpot dưới 35 tỷ thì bỏ loại đó. Cả hai từ 35 tỷ trở lên thì ngày nào quay loại nào mua loại đó. Chỉ một loại đạt thì ngày nào cũng mua loại đó. Không loại nào đạt, hoặc thứ Hai, thì nghỉ.</p>' +
     '<p class="p">Máy chọn ngẫu nhiên rồi bỏ các bộ nhiều người hay mua, để nếu trúng thì ít phải chia giải. Khả năng trúng Jackpot vẫn là ' + oneIn(1 / G.total) + ", như mọi bộ khác.</p>" +
     '<p class="p">Đã thử 23 cách chọn (số nóng, số lạnh, lâu chưa ra, cặp hay đi cùng, giữ một bộ cố định…) trên hơn 1.100 kỳ mỗi loại. Không cách nào hơn chọn ngẫu nhiên.</p>' +
     '<p class="p">Theo một dãy lâu dài hay đổi mỗi ngày đều như nhau. App đổi mỗi ngày để bạn bỏ kỳ nào cũng được, không phải lo “lỡ đúng hôm không mua”.</p></div></details></section>';
@@ -1339,7 +1342,13 @@ function localExtra() {
   catch (e) { return { "645": [], "655": [] }; }
 }
 function setLocalExtra(v) { try { localStorage.setItem("css_extra", JSON.stringify(v)); } catch (e) {} }
+const RAW = "https://raw.githubusercontent.com/kevinphamuag/chon-so-tinh-tao/main/";
 async function getJSON(path) {
+  // the repo has new results minutes before the published site does
+  try {
+    const r = await fetch(RAW + path, { cache: "no-store", signal: AbortSignal.timeout(5000) });
+    if (r.ok) return await r.json();
+  } catch (e) {}
   const r = await fetch(path + "?v=" + Date.now(), { cache: "no-store" });
   if (!r.ok) throw new Error(path + " " + r.status);
   return r.json();

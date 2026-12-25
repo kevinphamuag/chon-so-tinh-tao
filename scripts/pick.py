@@ -1,4 +1,8 @@
-"""One suggested combination per draw day, kept in data/picks.json with its later result.
+"""One suggested combination per buying day, kept in data/picks.json with its later result.
+
+Which game to buy follows the owner's rule: skip a game whose jackpot is under MIN_JACKPOT. With both
+games above it, buy whichever is drawn that day; with one, buy that one every day, even when the other
+is drawn; with none, buy nothing. Mondays have no draw and are always skipped.
 
 Every combination has the same chance of winning, so the pick is random; the only thing it
 optimises is avoiding combinations many people play, which makes sharing a prize less likely.
@@ -17,6 +21,8 @@ TODAY = os.path.join(ROOT, "data", "today.txt")
 RNG = random.SystemRandom()
 LUCKY = {6, 8, 9, 38, 39}
 PRICE = 10_000
+MIN_JACKPOT = 35e9
+WAIT_HOUR = 10  # until then, wait for last night's result: a won jackpot changes which game to buy
 OPEN_HOUR, CLOSE_HOUR = 6, 17  # Vietnam time; draws are at 18:00
 # game: total combinations, minimum jackpot, [(winning combinations, fixed prize)]
 ODDS = {
@@ -86,44 +92,98 @@ def settle(picks, draws):
     return changed
 
 
-def publish(now):
-    """Write data/today.txt, which the owner's phone texts to 9969 once a day: the message buying today's
-    pick, or "-" when there is nothing to buy (no draw, sales closing, or a ticket for this draw exists)."""
+def next_draw(g, day):
+    while day.weekday() not in tickets.DAYS[g]:
+        day += dt.timedelta(days=1)
+    return day
+
+
+def buy_day(p):
+    return p.get("buy") or p["date"]
+
+
+def ty(v):
+    return ("%.1f" % (v / 1e9)).replace(".", ",").replace(",0", "") + " tỷ"
+
+
+def up_to_date(g, rows, meta, today):
+    """True when the last draw before today is in, including whether its jackpot was won."""
+    day = today - dt.timedelta(days=1)
+    while day.weekday() not in tickets.DAYS[g]:
+        day -= dt.timedelta(days=1)
+    info = (meta.get("info") or {}).get(g) or {}
+    return rows[-1][1] >= day.isoformat() and info.get("id") == rows[-1][0] and info.get("winners") is not None
+
+
+def game_for(today, jackpots):
+    if today.weekday() == 0:
+        return None
+    good = [g for g, j in jackpots.items() if j >= MIN_JACKPOT]
+    if len(good) == 2:
+        return next(g for g in good if today.weekday() in tickets.DAYS[g])
+    return good[0] if good else None
+
+
+def publish(now, skip="", notify=None):
+    """Write data/today.txt, which the phone reads once a day: the message buying today's pick, or a line
+    starting with "-" when there is nothing to buy (no draw, sales closing, a ticket bought today, or
+    `skip`: the reason the jackpot rule says to buy nothing, announced once)."""
+    today = now.date().isoformat()
+    old = open(TODAY).read() if os.path.exists(TODAY) else ""
     text = "-"
-    p = next((p for p in load() if p["date"] == now.date().isoformat()), None)
-    if p and now.hour < CLOSE_HOUR:
-        owned = any(t["g"] == p["g"] and (t.get("date") == p["date"] or t.get("ky") == p["ky"]) for t in tickets.load())
-        if not owned:
-            text = "%s K1 S %s" % (p["g"], " ".join("%02d" % x for x in p["n"]))
-    if not os.path.exists(TODAY) or open(TODAY).read() != text:
+    p = next((p for p in load() if buy_day(p) == today), None)
+    if now.hour < CLOSE_HOUR:
+        if p:
+            vn_day = lambda t: (dt.datetime.fromisoformat(t["added"].replace("Z", "+00:00")) + dt.timedelta(hours=7)).date().isoformat()
+            if not any(vn_day(t) == today or (t["g"], t.get("date"), t["n"]) == (p["g"], p["date"], p["n"]) for t in tickets.load()):
+                text = smstext(p)
+        elif skip or old == "- " + today:
+            text = "- " + today
+    if text != old:
         with open(TODAY, "w") as f:
             f.write(text)
+        if skip and text == "- " + today and notify:
+            notify("Hôm nay không mua vé", skip, ["no_entry_sign"], priority=3)
+
+
+def smstext(p):
+    return "%s K1 S %s" % (p["g"], " ".join("%02d" % x for x in p["n"]))
 
 
 def run(draws, meta, now, notify):
-    """Settle past picks and, on a draw day before sales close, add and announce today's pick."""
+    """Settle past picks and, while tickets are on sale, add and announce today's pick."""
     picks = load()
     changed = settle(picks, draws)
-    today = now.date()
-    g = next((k for k, days in tickets.DAYS.items() if today.weekday() in days), None)
-    due = g and OPEN_HOUR <= now.hour < CLOSE_HOUR and not any(p["date"] == today.isoformat() for p in picks)
-    if due:
-        rows = draws[g]
-        # draws of this game between the last known one and today, in case results are late
-        start = dt.date.fromisoformat(rows[-1][1])
-        ahead = sum((start + dt.timedelta(days=i)).weekday() in tickets.DAYS[g] for i in range(1, (today - start).days + 1))
-        jackpot = jackpot_now(g, rows, meta)
-        pick = {"date": today.isoformat(), "g": g, "ky": rows[-1][0] + ahead,
-                "n": choose(g, rows, [p["n"] for p in picks if p["g"] == g]),
-                "jackpot": jackpot, "ev": ticket_value(g, jackpot)}
-        picks.append(pick)
-        changed = True
-        nums = " ".join("%02d" % x for x in pick["n"])
-        value = tickets.money(pick["ev"])
-        notify("Bộ số hôm nay · %s" % ("Mega 6/45" if g == "645" else "Power 6/55"),
-               "%s\nKỳ #%05d, quay 18:00 hôm nay. Mỗi vé 10.000 đ trung bình thu về khoảng %s.\nBấm để mở app và mua." % (nums, pick["ky"], value),
-               ["game_die"], hash_="#homnay", priority=3)
+    today, skip = now.date(), ""
+    if OPEN_HOUR <= now.hour < CLOSE_HOUR and today.weekday() != 0 and not any(buy_day(p) == today.isoformat() for p in picks):
+        if now.hour < WAIT_HOUR and not all(up_to_date(g, draws[g], meta, today) for g in tickets.N):
+            print("Chờ đủ kết quả hôm qua rồi mới chọn số.")
+        else:
+            jackpots = {g: jackpot_now(g, draws[g], meta) for g in tickets.N}
+            state = "Mega %s, Power %s" % (ty(jackpots["645"]), ty(jackpots["655"]))
+            g = game_for(today, jackpots)
+            if not g:
+                skip = "Cả hai jackpot đều dưới %s (%s). Khi có bên nào từ mức đó trở lên thì mua lại." % (ty(MIN_JACKPOT), state)
+            else:
+                rows, day = draws[g], next_draw(g, today)
+                # draws of this game between the last known one and the target, in case results are late
+                start = dt.date.fromisoformat(rows[-1][1])
+                ahead = sum((start + dt.timedelta(days=i)).weekday() in tickets.DAYS[g] for i in range(1, (day - start).days + 1))
+                pick = {"date": day.isoformat(), "buy": today.isoformat(), "g": g, "ky": rows[-1][0] + ahead,
+                        "n": choose(g, rows, [p["n"] for p in picks if p["g"] == g]),
+                        "jackpot": jackpots[g], "ev": ticket_value(g, jackpots[g])}
+                picks.append(pick)
+                changed = True
+                other = "655" if g == "645" else "645"
+                why = "" if jackpots[other] >= MIN_JACKPOT else "\nBỏ %s vì jackpot %s, dưới %s." % (
+                    "Mega" if other == "645" else "Power", ty(jackpots[other]), ty(MIN_JACKPOT))
+                notify("Bộ số hôm nay · %s" % ("Mega 6/45" if g == "645" else "Power 6/55"),
+                       "%s\nKỳ #%05d, quay 18:00 %s. Jackpot %s.%s"
+                       % (" ".join("%02d" % x for x in pick["n"]), pick["ky"],
+                          "hôm nay" if day == today else "ngày %02d/%02d" % (day.day, day.month), ty(jackpots[g]), why),
+                       ["game_die"], hash_="#homnay", priority=3)
     if changed:
         with open(STORE, "w") as f:
             json.dump(picks, f, ensure_ascii=False, separators=(",", ":"))
+    publish(now, skip, notify)
     return changed

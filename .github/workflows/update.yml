@@ -8,11 +8,16 @@ on:
     - cron: "20,40 11 * * *"
     - cron: "*/20 12-17 * * *"
     - cron: "5,25,45 23,0,1 * * *"
+    - cron: "15,45 2-6 * * *"   # phòng khi các lượt buổi sáng bị bỏ: phải có bộ số trước 14:00
+    - cron: "35 9 * * *"        # từ 16:30, lượt nào chạy được sẽ ngồi chờ kết quả luôn
+    - cron: "5,35 10 * * *"
     - cron: "10 */3 * * *"
   push:
     branches: [main]
   repository_dispatch:
-    types: [ticket]   # Phím tắt trên iPhone gửi tin nhắn vé 9969 tới đây
+    # ticket: Phím tắt trên iPhone gửi tin nhắn vé 9969 tới đây
+    # ketqua: Phím tắt trên iPhone gọi lúc 18:05 để chờ và báo kết quả ngay khi có
+    types: [ticket, ketqua]
   workflow_dispatch:
     inputs:
       probe:
@@ -31,17 +36,17 @@ permissions:
 
 concurrency:
   # each ticket message gets its own group so a busy update run never cancels it
-  group: ${{ github.event_name == 'repository_dispatch' && format('ticket-{0}', github.run_id) || 'update-and-deploy' }}
+  group: ${{ github.event.action == 'ticket' && format('ticket-{0}', github.run_id) || 'update-and-deploy' }}
   cancel-in-progress: false
 
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
       - name: Lưu vé từ tin nhắn
-        if: github.event_name == 'repository_dispatch'
+        if: github.event.action == 'ticket'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TICKETS_KEY: ${{ secrets.TICKETS_KEY }}
@@ -59,29 +64,39 @@ jobs:
             git fetch -q origin main && git reset -q --hard origin/main
           done
           exit 1
+      - name: Chờ kết quả tối nay
+        if: github.event.action != 'ticket' && github.event_name != 'push' && !inputs.probe && !inputs.test_notify
+        run: |
+          python3 scripts/update.py --watch numbers
+          git pull -q --rebase origin main
       - name: Lấy kết quả mới
-        if: github.event_name != 'repository_dispatch'
+        if: github.event.action != 'ticket'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
           NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
           TICKETS_KEY: ${{ secrets.TICKETS_KEY }}
-        run: python3 scripts/update.py ${{ inputs.probe && '--probe' || '' }} ${{ inputs.test_notify && '--test-notify' || '' }}
-      - name: Lưu dữ liệu mới
-        if: github.event_name != 'repository_dispatch'
-        # -X ours: khi trùng chỗ sửa thì giữ bản đã có trên main (ví dụ vé vừa được lưu)
         run: |
-          if [ -z "$(git status --porcelain -- data)" ]; then echo "Không có gì mới."; exit 0; fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data
-          git commit -m "Cập nhật kết quả $(TZ=Asia/Ho_Chi_Minh date +%d/%m/%Y)"
-          for i in 1 2 3; do git pull --rebase -X ours -q origin main && git push && exit 0; sleep 5; done; exit 1
+          python3 scripts/update.py ${{ inputs.probe && '--probe' || '' }} ${{ inputs.test_notify && '--test-notify' || '' }}
+          bash scripts/save.sh
+      - name: Chờ số người trúng Jackpot
+        if: github.event.action != 'ticket' && github.event_name != 'push' && !inputs.probe && !inputs.test_notify
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
+          NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+          TICKETS_KEY: ${{ secrets.TICKETS_KEY }}
+        run: |
+          python3 scripts/update.py --watch prizes
+          git pull -q --rebase origin main
+          python3 scripts/update.py
+          bash scripts/save.sh
 
   deploy:
     needs: update
-    if: github.event_name != 'repository_dispatch'
+    if: github.event.action != 'ticket'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

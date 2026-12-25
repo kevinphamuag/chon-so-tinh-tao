@@ -2,12 +2,15 @@
 
 Runs in GitHub Actions. Sources, in order:
   1. vietvudanh/vietlott-data on GitHub (structured, trusted)
-  2. Result pages (vietlott.vn, minhngoc, xskt, minhchinh, xsmn...) read by Gemini
-  3. Gemini with Google Search
+  2. Result pages (xskt, minhngoc, ketquadientoan, minhchinh...) read directly by parse_page(),
+     or by Gemini when a page mentions the draw but its layout is not understood
+  3. Gemini with Google Search, for draws still missing late in the evening
 A draw is accepted when a trusted source has it, or when two different
 sources agree on the date and all numbers. Needs GEMINI_API_KEY for 2 and 3.
 
-Usage: python scripts/update.py [--probe]
+Usage: python scripts/update.py [--probe | --watch numbers | --watch prizes]
+  --watch  wait for tonight's draw: until two sources agree on the numbers, or until the
+           winner counts are out. Returns at once when there is nothing to wait for.
   --probe  fetch every source page and report reachability, even with nothing missing
 """
 import datetime as dt
@@ -87,6 +90,53 @@ def page_text(raw):
 
 def is_blocked(status, raw):
     return status != 200 or "challenges.cloudflare.com" in raw or "cf-mitigated" in raw or "Just a moment" in raw
+
+
+# ---------- Reading result pages without Gemini ----------
+DRAW = re.compile(r"(?:Kỳ vé|Kỳ mở thưởng|QSMT kỳ)\s*:?\s*#\s*0*(\d{3,5})")
+AMOUNT = r"(\d{1,3}(?:[.,]\d{3}){2,})"
+
+
+def parse_page(g, text):
+    """Draws of game g found in a page's text, shaped like Gemini's answers. Winner counts are only
+    reported once the prize table is filled in: right after the draw some sites show 0 everywhere."""
+    out, marks = [], list(DRAW.finditer(text))
+    for k, m in enumerate(marks):
+        head = text[max(0, m.start() - 120):m.start()]
+        body = text[m.end():marks[k + 1].start() if k + 1 < len(marks) else m.end() + 1500]
+        d = re.search(r"(\d{1,2})/(\d{1,2})/(\d{4})", body[:80])
+        if d:
+            date = "%s-%02d-%02d" % (d.group(3), int(d.group(2)), int(d.group(1)))
+        else:
+            d = (re.findall(r"ngày\s+(\d{1,2})/(\d{1,2})", head) or [None])[-1]
+            if not d:
+                continue
+            today = vn_now().date()
+            year = today.year - (int(d[1]) > today.month)
+            date = "%d-%02d-%02d" % (year, int(d[1]), int(d[0]))
+        nums = re.search(r"(?<![\d/.,])\d{2}(?:\s+\d{2}){5,6}(?![\d/.,])", body)
+        if not nums:
+            continue
+        nums = [int(x) for x in nums.group(0).split()]
+        jp2 = re.search(r"Số JP2\s+(\d{1,2})\b", body)
+        item = {"id": int(m.group(1)), "date": date, "numbers": nums[:6],
+                "bonus": nums[6] if len(nums) > 6 else int(jp2.group(1)) if jp2 else None}
+
+        def prize(name):
+            r = re.search(r"(?:%s)\s+(?:\d x\s+)?(\d[\d.,]*)\s+%s" % (name, AMOUNT), body)
+            return (int(re.sub(r"\D", "", r.group(1))), int(re.sub(r"\D", "", r.group(2)))) if r else (None, None)
+
+        third = re.search(r"(?:G\.3|Giải ba)\s+(?:\d x\s+)?(\d[\d.,]*)\s", body)
+        w1, item["jackpot"] = prize(r"J\.pot|Jackpot 1" if GAMES[g]["bonus"] else r"J\.pot|Jackpot")
+        if third and int(re.sub(r"\D", "", third.group(1))) > 0:
+            item["jackpot_winners"] = w1
+            item["jackpot2_winners"] = prize(r"Jpot2|Jackpot 2")[0]
+        out.append(item)
+    return out
+
+
+def mentions(text, i):
+    return re.search(r"(?<!\d)0*%d(?!\d)" % i, text) is not None
 
 
 # ---------- Gemini ----------
@@ -268,7 +318,7 @@ def expected_dates(g, last_date):
     now = vn_now()
     d, out = dt.date.fromisoformat(last_date) + dt.timedelta(days=1), []
     while d <= now.date():
-        if d.weekday() in GAMES[g]["weekdays"] and (d < now.date() or now.hour * 60 + now.minute >= 18 * 60 + 45):
+        if d.weekday() in GAMES[g]["weekdays"] and (d < now.date() or now.hour * 60 + now.minute >= 18 * 60 + 5):
             out.append(d.isoformat())
         d += dt.timedelta(days=1)
     return out
@@ -288,22 +338,27 @@ def update_info(g, G, rows, cands, meta):
     fresh = (vn_now().date() - dt.date.fromisoformat(latest[1])).days <= 2
     tries = prev.get("tries", 0) if prev.get("id") == latest[0] else 0
     unknown = (prev.get("id") != latest[0] or prev.get("winners") is None) and tries < 6
-    if KEY and fresh and unknown and all(c[6] is None for c in match):
+    asked = False
+    if fresh and unknown and all(c[6] is None for c in match):
         for url in G["pages"]:
             st, raw = fetch(url)
-            if is_blocked(st, raw):
+            text = "" if is_blocked(st, raw) else page_text(raw)
+            if not mentions(text, latest[0]):
                 continue
-            try:
-                items = gemini(EXTRACT.format(url=url, name=G["name"], text=page_text(raw)[:60000], **fmt_args(G)))
-            except Exception as e:
-                REPORT.append((G["name"], url + " (jackpot)", st, len(raw), "lỗi Gemini: %s" % str(e)[:80], 0))
-                break
+            items = [x for x in parse_page(g, text) if x["id"] == latest[0]]
+            if not items and KEY:
+                asked = True
+                try:
+                    items = gemini(EXTRACT.format(url=url, name=G["name"], text=text[:60000], **fmt_args(G)))
+                except Exception as e:
+                    REPORT.append((G["name"], url + " (jackpot)", st, len(raw), "lỗi Gemini: %s" % str(e)[:80], 0))
+                    continue
             got = [n for n in (norm(g, it, url) for it in items if isinstance(it, dict)) if n and n[0] == latest[0] and n[1:4] == key]
             REPORT.append((G["name"], url + " (jackpot)", st, len(raw), "", len(got)))
             match += got
             if any(c[6] is not None for c in got):
                 break
-    if KEY and fresh and unknown and all(c[6] is None for c in match):
+    if asked and all(c[6] is None for c in match):
         # remember how often we asked, so a draw whose winners no page reports stops costing Gemini calls
         if prev.get("id") == latest[0]:
             prev["tries"] = tries + 1
@@ -313,9 +368,7 @@ def update_info(g, G, rows, cands, meta):
     j, w1, w2 = most_common([c[4] for c in match]), most_common([c[6] for c in match]), most_common([c[7] for c in match])
     old_j = meta.get("jackpot" + g)
     if prev.get("id") == latest[0] - 1 and prev.get("jackpot") and j:
-        if w1 is None and j > prev["jackpot"] * 1.001:
-            w1 = 0  # jackpot kept growing from the previous draw: nobody won it this time
-        if prev.get("winners") is None and j < prev["jackpot"] * 0.6 and notified.get(g) != prev["id"]:
+        if not prev.get("winners") and j < prev["jackpot"] * 0.6 and notified.get(g) != prev["id"]:
             # jackpot fell back toward the minimum: the previous draw had a winner we did not catch
             if notify("%s: có người trúng %s!" % (G["name"], jn),
                       "Kỳ #%05d có vé trúng %s trị giá khoảng %s. Jackpot đã quay lại mức %s."
@@ -324,7 +377,7 @@ def update_info(g, G, rows, cands, meta):
                 changed = True
     info = {"id": latest[0], "date": latest[1], "jackpot": j or old_j, "winners": w1}
     if w1 is None:
-        info["tries"] = (prev.get("tries", 0) if prev.get("id") == latest[0] else 0) + 1
+        info["tries"] = tries + asked
     if G["bonus"]:
         info["winners2"] = w2
     if info != prev:
@@ -346,7 +399,46 @@ def update_info(g, G, rows, cands, meta):
     return changed
 
 
+def watch(stage):
+    """Sleep until tonight's draw, then poll the result pages every minute (no Gemini)."""
+    now = vn_now()
+    g = next((g for g, G in GAMES.items() if now.weekday() in G["weekdays"]), None)
+    if not g or now.hour * 60 + now.minute < 16 * 60 + 30:
+        return
+    today, rows = now.date().isoformat(), json.load(open(DRAWS))[g]
+    info = (json.load(open(META)).get("info") or {}).get(g) or {}
+    if stage == "numbers" and rows[-1][1] == today:
+        return
+    if stage == "prizes" and (rows[-1][1] != today or (info.get("id") == rows[-1][0] and info.get("winners") is not None)):
+        return
+    start, end = 18 * 60 + 5, (20 if stage == "numbers" else 21) * 60 + 30
+    while True:
+        now = vn_now()
+        minute = now.hour * 60 + now.minute
+        if now.date().isoformat() != today or minute >= end:
+            log("Hết giờ chờ (%s)." % stage)
+            return
+        if minute < start:
+            time.sleep(min(60, (start - minute) * 60))
+            continue
+        votes = {}
+        for url in GAMES[g]["pages"]:
+            st, raw = fetch(url, timeout=15)
+            if is_blocked(st, raw):
+                continue
+            host = urllib.parse.urlparse(url).netloc
+            for n in (norm(g, it, host) for it in parse_page(g, page_text(raw))):
+                if n and n[1] == today and (stage == "numbers" or n[6] is not None):
+                    votes.setdefault(n[1:4], set()).add(host)
+        if any(len(v) >= (2 if stage == "numbers" else 1) for v in votes.values()):
+            log("%s: có kết quả lúc %s." % (stage, now.strftime("%H:%M:%S")))
+            return
+        time.sleep(60)
+
+
 def main():
+    if "--watch" in sys.argv:
+        return watch(sys.argv[sys.argv.index("--watch") + 1])
     probe = "--probe" in sys.argv
     if "--test-notify" in sys.argv:
         notify("Thử thông báo Chọn Số Tỉnh Táo",
@@ -416,22 +508,28 @@ def main():
                         log("---- %s: không thấy số kỳ; đầu trang ----\n%s\n----" % (url, text[:1200]))
                 note = "bị chặn" if blocked else ""
                 got = 0
-                if not blocked and KEY and need():
+                host = urllib.parse.urlparse(url).netloc.replace("www.", "")
+                if not blocked:
+                    got = sum(1 for it in parse_page(g, text) if add(it, host))
+                if got or blocked:
+                    pass
+                elif not any(mentions(text, i) for i in need()):
+                    note = "chưa có kỳ mới"
+                elif KEY:
                     try:
                         items = gemini(EXTRACT.format(url=url, name=G["name"], text=text[:60000], **fmt_args(G)))
-                        host = urllib.parse.urlparse(url).netloc.replace("www.", "")
                         got = sum(1 for it in items if isinstance(it, dict) and add(it, host))
                     except Exception as e:
                         note = "lỗi Gemini: %s" % str(e)[:80]
-                elif not blocked and KEY:
-                    note = "không cần đọc"
-                elif not blocked and not KEY:
+                else:
                     note = "chưa có GEMINI_API_KEY"
                 REPORT.append((G["name"], url, st, len(raw), note, got))
 
         # 3) Gemini + Google Search for draws still unconfirmed
         if KEY:
             for k, i in enumerate(range(last_id + 1, last_id + 1 + len(exp))):
+                if exp[k] == vn_now().date().isoformat() and vn_now().hour < 21:
+                    continue  # the result pages usually have it within the hour; save the search quota
                 groups = {}
                 for c in cands.get(i, []):
                     groups.setdefault(c[1:4], set()).add(c[5])
@@ -478,7 +576,6 @@ def main():
     try:
         import pick
         pick.run(draws, meta, vn_now(), notify)
-        pick.publish(vn_now())
     except Exception as e:
         log("Bộ số hôm nay lỗi: %s" % e)
 
