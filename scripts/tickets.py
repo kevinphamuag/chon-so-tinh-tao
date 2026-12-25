@@ -2,8 +2,9 @@
 
 Tickets arrive from the phone: an iOS Shortcut forwards each 9969 confirmation SMS to
 this repo as a repository_dispatch event (client_payload.sms). Only game, draw and numbers
-are kept; the file is AES-encrypted with a key derived from the GEMINI_API_KEY secret,
-so the public repo never shows which tickets were bought.
+are kept; the file is AES-encrypted, so the public repo never shows which tickets were bought.
+The key comes from a pairing code shared with the phone (client_payload.pair, sent once), or
+from the GEMINI_API_KEY secret when no phone is paired.
 
 Usage:
   python scripts/tickets.py add        # reads client_payload.sms of the repository_dispatch event
@@ -20,15 +21,33 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STORE = os.path.join(ROOT, "data", "tickets.enc")
+PAIR = os.path.join(ROOT, "data", "pair.enc")  # code shared with the phone, encrypted with the server's own key
+CODE = re.compile(r"[A-Za-z0-9]{20,64}")
 N = {"645": 45, "655": 55}
 DAYS = {"645": {2, 4, 6}, "655": {1, 3, 5}}  # Python weekday(): Mon=0
 
 
-def _passphrase():
-    seed = os.environ.get("TICKETS_KEY", "").strip() or os.environ.get("GEMINI_API_KEY", "").strip()
-    if not seed:
-        return None
+def _hash(seed):
     return hashlib.sha256(("chon-so-tinh-tao/" + seed).encode()).hexdigest()
+
+
+def _server_key():
+    seed = os.environ.get("TICKETS_KEY", "").strip() or os.environ.get("GEMINI_API_KEY", "").strip()
+    return _hash(seed) if seed else None
+
+
+def _passphrase():
+    """Key for the ticket list: the phone's pairing code once there is one, else the server's own key."""
+    key = _server_key()
+    if key and os.path.exists(PAIR):
+        try:
+            code = _openssl(["-d", "-a", "-A"], open(PAIR, "rb").read(), key).decode()
+            if CODE.fullmatch(code):
+                return _hash(code)
+        except Exception:
+            pass
+        print("Không giải mã được mã ghép máy (khóa đã đổi?).")
+    return key
 
 
 def private_topic():
@@ -61,6 +80,20 @@ def save(tickets):
         raise SystemExit("Thiếu khóa để mã hóa vé (GEMINI_API_KEY hoặc TICKETS_KEY).")
     blob = _openssl(["-e", "-a", "-A", "-salt"], json.dumps(tickets, separators=(",", ":")).encode(), key)
     open(STORE, "wb").write(blob + b"\n")
+
+
+def pair(code):
+    """Re-encrypt the ticket list with a code the phone also has, so the app can read it."""
+    if not CODE.fullmatch(code):
+        raise SystemExit("Mã ghép máy không hợp lệ.")
+    tickets, key = load(), _server_key()
+    if not key:
+        raise SystemExit("Thiếu khóa để mã hóa (GEMINI_API_KEY hoặc TICKETS_KEY).")
+    blob = _openssl(["-e", "-a", "-A", "-salt"], code.encode(), key)
+    with open(PAIR, "wb") as f:
+        f.write(blob + b"\n")
+    save(tickets)
+    print("Đã ghép máy, giữ %d vé." % len(tickets))
 
 
 def parse_sms(text):
@@ -194,7 +227,11 @@ if __name__ == "__main__":
     if cmd == "add":
         # read the SMS from the event file rather than an env var, so it never appears in public logs
         event = json.load(open(os.environ["GITHUB_EVENT_PATH"])) if os.environ.get("GITHUB_EVENT_PATH") else {}
-        add_from_sms((event.get("client_payload") or {}).get("sms") or os.environ.get("TICKET_SMS", ""))
+        payload = event.get("client_payload") or {}
+        if payload.get("pair"):
+            pair(str(payload["pair"]))
+        else:
+            add_from_sms(payload.get("sms") or os.environ.get("TICKET_SMS", ""))
     elif cmd == "list":
         for t in load():
             print(t)

@@ -975,7 +975,7 @@ async function saveTicket(nums) {
   toast("Đã lưu vé cho kỳ " + dmy(t.target)); render();
 }
 
-/* Tickets the Shortcut sent to GitHub: encrypted with the Gemini key, so only an app holding the same key can read them. */
+/* Tickets the Shortcut sent to GitHub: encrypted with the pairing code (opened once as #ghep=…), or the server's Gemini key when no phone is paired. */
 const TICKETS_URL = "https://raw.githubusercontent.com/kevinphamuag/chon-so-tinh-tao/main/data/tickets.enc";
 async function sha256hex(text) {
   const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
@@ -997,19 +997,20 @@ async function syncTickets(force) {
   syncAt = Date.now();
   const before = S.syncState;
   let r = null;
-  if (!S.aiKey) S.syncState = "nokey";
+  const key = load("pair", "") || S.aiKey;
+  if (!key) S.syncState = "nokey";
   else {
     let blob = null;
     try { const res = await fetch(TICKETS_URL, { cache: "no-store" }); if (res.ok) blob = await res.text(); } catch (e) {}
     if (blob == null) S.syncState = "offline";
     else try {
-      const list = (await decryptTickets(blob, S.aiKey)).map(t => ({ g: t.g, n: t.n, ky: t.ky, target: t.date || drawDateFor(t.g, t.ky) })).filter(t => GAMES[t.g] && t.target);
+      const list = (await decryptTickets(blob, key)).map(t => ({ g: t.g, n: t.n, ky: t.ky, target: t.date || drawDateFor(t.g, t.ky) })).filter(t => GAMES[t.g] && t.target);
       // each server ticket is brought in once, so one deleted here does not come back
       let seen = []; try { seen = JSON.parse(load("synced", "[]")); } catch (e) {}
       const fresh = list.filter(t => !seen.includes(ticketKey(t)));
       if (fresh.length) { r = importTickets(fresh); save("synced", JSON.stringify(list.map(ticketKey))); }
       // same name as private_topic() in scripts/tickets.py
-      S.ntfyTopic = "ve-" + (await sha256hex("ntfy/" + await ticketPass(S.aiKey))).slice(0, 24);
+      S.ntfyTopic = "ve-" + (await sha256hex("ntfy/" + await ticketPass(key))).slice(0, 24);
       S.syncState = "ok";
     } catch (e) { S.syncState = "badkey"; }
   }
@@ -1020,8 +1021,8 @@ async function syncTickets(force) {
 function syncNote() {
   const m = {
     ok: "Vé mà máy chủ nhận được từ Phím tắt sẽ tự hiện ở đây.",
-    nokey: "Muốn vé tự hiện ở đây, hãy nhập khóa Gemini trong mục Hỏi AI (đúng khóa đã đặt trên GitHub).",
-    badkey: "Chưa tự lấy được vé: khóa Gemini trong app khác khóa đã đặt trên GitHub.",
+    nokey: "App chưa ghép với máy chủ nên chưa tự lấy được vé. Hãy mở link ghép máy một lần bằng Safari.",
+    badkey: "App chưa ghép với máy chủ nên chưa tự lấy được vé. Hãy mở link ghép máy một lần bằng Safari.",
     offline: "Chưa kết nối được máy chủ để lấy vé. App sẽ thử lại khi bạn mở lại."
   }[S.syncState];
   if (!m) return "";
@@ -1344,6 +1345,11 @@ async function getJSON(path) {
   return r.json();
 }
 async function start() {
+  const code = (location.hash.match(/^#ghep=([A-Za-z0-9]{20,64})$/) || [])[1];
+  if (code) {
+    save("pair", code); S.tab = "tickets"; save("tab", S.tab);
+    history.replaceState(null, "", location.pathname + location.search);
+  }
   S.tickets = localTickets();
   S.extra = localExtra();
   try {
