@@ -124,6 +124,24 @@ def game_for(today, jackpots):
     return good[0] if good else None
 
 
+def bought(p, today):
+    """True when a ticket was added today, or this exact pick is already among the tickets."""
+    vn_day = lambda t: (dt.datetime.fromisoformat(t["added"].replace("Z", "+00:00")) + dt.timedelta(hours=7)).date().isoformat()
+    return any(vn_day(t) == today or (t["g"], t.get("date"), t["n"]) == (p["g"], p["date"], p["n"]) for t in tickets.load())
+
+
+def remind(picks, now, notify):
+    """Tell the owner once when the phone's 14:00 purchase left no ticket. Returns True if it was sent."""
+    today = now.date().isoformat()
+    p = next((p for p in picks if buy_day(p) == today), None)
+    if not p or p.get("reminded") or not (14, 10) <= (now.hour, now.minute) < (CLOSE_HOUR, 0) or bought(p, today):
+        return False
+    p["reminded"] = notify("Chưa thấy vé hôm nay", "Quá 14:00 mà máy chủ chưa nhận được vé %s %s.\nXem tin nhắn 9969: nếu chưa mua thì bấm vào đây, "
+                           "chọn Soạn tin mua rồi bấm Gửi (trước 17:00)." % ("Mega" if p["g"] == "645" else "Power", " ".join("%02d" % x for x in p["n"])),
+                           ["warning"], hash_="#homnay", private=True)
+    return bool(p["reminded"])
+
+
 def publish(now, skip="", notify=None):
     """Write data/today.txt, which the phone reads once a day: the message buying today's pick, or a line
     starting with "-" when there is nothing to buy (no draw, sales closing, a ticket bought today, or
@@ -134,8 +152,7 @@ def publish(now, skip="", notify=None):
     p = next((p for p in load() if buy_day(p) == today), None)
     if now.hour < CLOSE_HOUR:
         if p:
-            vn_day = lambda t: (dt.datetime.fromisoformat(t["added"].replace("Z", "+00:00")) + dt.timedelta(hours=7)).date().isoformat()
-            if not any(vn_day(t) == today or (t["g"], t.get("date"), t["n"]) == (p["g"], p["date"], p["n"]) for t in tickets.load()):
+            if not bought(p, today):
                 text = smstext(p)
         elif skip or old == "- " + today:
             text = "- " + today
@@ -182,6 +199,7 @@ def run(draws, meta, now, notify):
                        % (" ".join("%02d" % x for x in pick["n"]), pick["ky"],
                           "hôm nay" if day == today else "ngày %02d/%02d" % (day.day, day.month), ty(jackpots[g]), why),
                        ["game_die"], hash_="#homnay", priority=3)
+    changed = remind(picks, now, notify) or changed
     if changed:
         with open(STORE, "w") as f:
             json.dump(picks, f, ensure_ascii=False, separators=(",", ":"))

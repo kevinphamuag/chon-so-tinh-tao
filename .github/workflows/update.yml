@@ -9,6 +9,7 @@ on:
     - cron: "*/20 12-17 * * *"
     - cron: "5,25,45 23,0,1 * * *"
     - cron: "15,45 2-6 * * *"   # phòng khi các lượt buổi sáng bị bỏ: phải có bộ số trước 14:00
+    - cron: "12,22,32,42,52 7,8 * * *"   # sau 14:00: chưa thấy vé hôm nay thì nhắc
     - cron: "35 9 * * *"        # từ 16:30, lượt nào chạy được sẽ ngồi chờ kết quả luôn
     - cron: "5,35 10 * * *"
     - cron: "10 */3 * * *"
