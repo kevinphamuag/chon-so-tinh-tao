@@ -2,7 +2,7 @@
 
 Which game to buy follows the owner's rule: skip a game whose jackpot is under MIN_JACKPOT. With both
 games above it, buy whichever is drawn that day; with one, buy that one every day, even when the other
-is drawn; with none, buy nothing. Mondays have no draw and are always skipped.
+is drawn; with none, buy nothing. Mondays have no draw: with both above it, buy the bigger jackpot.
 
 Every combination has the same chance of winning, so the pick is random; the only thing it
 optimises is avoiding combinations many people play, which makes sharing a prize less likely.
@@ -117,9 +117,9 @@ def up_to_date(g, rows, meta, today):
 
 
 def game_for(today, jackpots):
-    if today.weekday() == 0:
-        return None
     good = [g for g, j in jackpots.items() if j >= MIN_JACKPOT]
+    if len(good) == 2 and today.weekday() == 0:
+        return max(good, key=jackpots.get)
     if len(good) == 2:
         return next(g for g in good if today.weekday() in tickets.DAYS[g])
     return good[0] if good else None
@@ -145,7 +145,7 @@ def remind(picks, now, notify):
 
 def publish(now, skip="", notify=None):
     """Write data/today.txt, which the phone reads once a day: the message buying today's pick, or a line
-    starting with "-" when there is nothing to buy (no draw, sales closing, a ticket bought today, or
+    starting with "-" when there is nothing to buy (no pick yet, sales closing, a ticket bought today, or
     `skip`: the reason the jackpot rule says to buy nothing, announced once)."""
     today = now.date().isoformat()
     old = open(TODAY).read() if os.path.exists(TODAY) else ""
@@ -178,7 +178,7 @@ def run(draws, meta, now, notify):
     picks = load()
     changed = settle(picks, draws)
     today, skip = now.date(), ""
-    if OPEN_HOUR <= now.hour < CLOSE_HOUR and today.weekday() != 0 and not any(buy_day(p) == today.isoformat() for p in picks):
+    if OPEN_HOUR <= now.hour < CLOSE_HOUR and not any(buy_day(p) == today.isoformat() for p in picks):
         if now.hour < WAIT_HOUR and not all(up_to_date(g, draws[g], meta, today) for g in tickets.N):
             print("Chờ đủ kết quả hôm qua rồi mới chọn số.")
         else:
@@ -200,6 +200,8 @@ def run(draws, meta, now, notify):
                 other = "655" if g == "645" else "645"
                 why = "" if jackpots[other] >= MIN_JACKPOT else "\nBỏ %s vì jackpot %s, dưới %s." % (
                     "Mega" if other == "645" else "Power", ty(jackpots[other]), ty(MIN_JACKPOT))
+                if not why and today.weekday() == 0:
+                    why = "\nThứ Hai không quay nên mua bên jackpot lớn hơn (%s)." % state
                 title = "Bộ số hôm nay · %s" % ("Mega 6/45" if g == "645" else "Power 6/55")
                 text = ("%s\nKỳ #%05d, quay 18:00 %s. Jackpot %s.%s"
                        % (" ".join("%02d" % x for x in pick["n"]), pick["ky"],

@@ -564,11 +564,11 @@ function todayCard() {
     else if (isToday) h += '<p class="small muted p">Hết giờ mua hôm nay nên nút mua đã đóng.</p>';
   }
   if (!isToday) h += '<p class="small muted p">' +
-    (currentJ("645") < MIN_JACKPOT && currentJ("655") < MIN_JACKPOT ? "Cả hai jackpot đang dưới 35 tỷ nên tạm dừng mua." : "Bộ số tiếp theo có vào buổi sáng. Thứ Hai không có kỳ quay nên nghỉ.") + "</p>";
+    (currentJ("645") < MIN_JACKPOT && currentJ("655") < MIN_JACKPOT ? "Cả hai jackpot đang dưới 35 tỷ nên tạm dừng mua." : "Bộ số tiếp theo có vào buổi sáng.") + "</p>";
   const done = S.dailyPicks.filter(x => "m" in x), wins = done.filter(x => x.prize);
   if (done.length) h += '<p class="small muted p">Đã đề xuất ' + done.length + " bộ có kết quả: trúng " + wins.length + " lần. Mua hết thì bỏ ra " + money(done.length * PRICE) + ", thu về " + money(wins.reduce((a, x) => a + x.value, 0)) + (wins.some(x => /^Jackpot/.test(x.prize)) ? " cộng Jackpot" : "") + ".</p>";
   return h + '<details class="more"><summary>Bộ này được chọn thế nào?</summary><div class="stack small" style="gap:8px">' +
-    '<p class="p"><b>Mua loại nào:</b> jackpot dưới 35 tỷ thì bỏ loại đó. Cả hai từ 35 tỷ trở lên thì ngày nào quay loại nào mua loại đó. Chỉ một loại đạt thì ngày nào cũng mua loại đó. Không loại nào đạt, hoặc thứ Hai, thì nghỉ.</p>' +
+    '<p class="p"><b>Mua loại nào:</b> jackpot dưới 35 tỷ thì bỏ loại đó. Cả hai từ 35 tỷ trở lên thì ngày nào quay loại nào mua loại đó. Riêng thứ Hai không quay nên mua loại có jackpot lớn hơn. Chỉ một loại đạt thì ngày nào cũng mua loại đó. Không loại nào đạt thì nghỉ.</p>' +
     '<p class="p">Máy chọn ngẫu nhiên rồi bỏ các bộ nhiều người hay mua, để nếu trúng thì ít phải chia giải. Khả năng trúng Jackpot vẫn là ' + oneIn(1 / G.total) + ", như mọi bộ khác.</p>" +
     '<p class="p">Đã thử 23 cách chọn (số nóng, số lạnh, lâu chưa ra, cặp hay đi cùng, giữ một bộ cố định…) trên hơn 1.100 kỳ mỗi loại. Không cách nào hơn chọn ngẫu nhiên.</p>' +
     '<p class="p">Theo một dãy lâu dài hay đổi mỗi ngày đều như nhau. App đổi mỗi ngày để bạn bỏ kỳ nào cũng được, không phải lo “lỡ đúng hôm không mua”.</p></div></details></section>';
