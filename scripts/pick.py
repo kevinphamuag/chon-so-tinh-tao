@@ -204,8 +204,8 @@ def run(draws, meta, now, notify):
                 text = ("%s\nKỳ #%05d, quay 18:00 %s. Jackpot %s.%s"
                        % (" ".join("%02d" % x for x in pick["n"]), pick["ky"],
                           "hôm nay" if day == today else "ngày %02d/%02d" % (day.day, day.month), ty(jackpots[g]), why))
-                notify(title, text + "\nChạm vào đây để mở tin mua soạn sẵn, rồi bấm Gửi.", ["game_die"], private=True,
-                       click=smslink(pick)) or notify(title, text, ["game_die"], hash_="#homnay", priority=3)
+                notify(title, text + "\n14:00 điện thoại tự mua, bạn không cần làm gì.", ["game_die"], hash_="#homnay",
+                       priority=3, private=True) or notify(title, text, ["game_die"], hash_="#homnay", priority=3)
     changed = remind(picks, now, notify) or changed
     if changed:
         with open(STORE, "w") as f:
