@@ -22,7 +22,7 @@ TODAY = os.path.join(ROOT, "data", "today.txt")
 RNG = random.SystemRandom()
 LUCKY = {6, 8, 9, 38, 39}
 PRICE = 10_000
-MIN_JACKPOT = 35e9
+MIN_JACKPOT = 30e9
 WAIT_HOUR = 10  # until then, wait for last night's result: a won jackpot changes which game to buy
 OPEN_HOUR, CLOSE_HOUR = 6, 17  # Vietnam time; draws are at 18:00
 # game: total combinations, minimum jackpot, [(winning combinations, fixed prize)]
