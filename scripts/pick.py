@@ -9,6 +9,7 @@ optimises is avoiding combinations many people play, which makes sharing a prize
 The rules mirror popularity() in index.html.
 """
 import datetime as dt
+import urllib.parse
 import json
 import os
 import random
@@ -136,9 +137,9 @@ def remind(picks, now, notify):
     p = next((p for p in picks if buy_day(p) == today), None)
     if not p or p.get("reminded") or not (14, 10) <= (now.hour, now.minute) < (CLOSE_HOUR, 0) or bought(p, today):
         return False
-    p["reminded"] = notify("Chưa thấy vé hôm nay", "Quá 14:00 mà máy chủ chưa nhận được vé %s %s.\nXem tin nhắn 9969: nếu chưa mua thì bấm vào đây, "
-                           "chọn Soạn tin mua rồi bấm Gửi (trước 17:00)." % ("Mega" if p["g"] == "645" else "Power", " ".join("%02d" % x for x in p["n"])),
-                           ["warning"], hash_="#homnay", private=True)
+    p["reminded"] = notify("Chưa thấy vé hôm nay", "Quá 14:00 mà máy chủ chưa nhận được vé %s %s.\nXem tin nhắn 9969: nếu chưa mua thì chạm vào đây "
+                           "để mở tin mua soạn sẵn, rồi bấm Gửi (trước 17:00)." % ("Mega" if p["g"] == "645" else "Power", " ".join("%02d" % x for x in p["n"])),
+                           ["warning"], private=True, click=smslink(p))
     return bool(p["reminded"])
 
 
@@ -161,6 +162,11 @@ def publish(now, skip="", notify=None):
             f.write(text)
         if skip and text == "- " + today and notify:
             notify("Hôm nay không mua vé", skip, ["no_entry_sign"], priority=3)
+
+
+def smslink(p):
+    """Opens Messages with today's purchase filled in; the owner still presses Send."""
+    return "sms:9969?&body=" + urllib.parse.quote(smstext(p))
 
 
 def smstext(p):
@@ -194,11 +200,12 @@ def run(draws, meta, now, notify):
                 other = "655" if g == "645" else "645"
                 why = "" if jackpots[other] >= MIN_JACKPOT else "\nBỏ %s vì jackpot %s, dưới %s." % (
                     "Mega" if other == "645" else "Power", ty(jackpots[other]), ty(MIN_JACKPOT))
-                notify("Bộ số hôm nay · %s" % ("Mega 6/45" if g == "645" else "Power 6/55"),
-                       "%s\nKỳ #%05d, quay 18:00 %s. Jackpot %s.%s"
+                title = "Bộ số hôm nay · %s" % ("Mega 6/45" if g == "645" else "Power 6/55")
+                text = ("%s\nKỳ #%05d, quay 18:00 %s. Jackpot %s.%s"
                        % (" ".join("%02d" % x for x in pick["n"]), pick["ky"],
-                          "hôm nay" if day == today else "ngày %02d/%02d" % (day.day, day.month), ty(jackpots[g]), why),
-                       ["game_die"], hash_="#homnay", priority=3)
+                          "hôm nay" if day == today else "ngày %02d/%02d" % (day.day, day.month), ty(jackpots[g]), why))
+                notify(title, text + "\nChạm vào đây để mở tin mua soạn sẵn, rồi bấm Gửi.", ["game_die"], private=True,
+                       click=smslink(pick)) or notify(title, text, ["game_die"], hash_="#homnay", priority=3)
     changed = remind(picks, now, notify) or changed
     if changed:
         with open(STORE, "w") as f:
