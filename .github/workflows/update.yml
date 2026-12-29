@@ -3,7 +3,7 @@ name: Cập nhật kết quả và đăng app
 on:
   schedule:
     # GitHub hay chạy lịch trễ hoặc bỏ lượt, nên đặt dày: mỗi 20 phút từ 18:20 đến 00:40 giờ Việt Nam,
-    # mỗi 20 phút từ 06:05 đến 08:45 để có bộ số hôm nay từ sáng, rồi mỗi 3 tiếng.
+    # mỗi 20 phút từ 06:05 đến 08:45 phòng khi tối trước chưa chọn được số, rồi mỗi 3 tiếng.
     # Lượt nào không có gì mới thì xong trong vài giây.
     - cron: "20,40 11 * * *"
     - cron: "*/20 12-17 * * *"

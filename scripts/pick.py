@@ -24,7 +24,7 @@ LUCKY = {6, 8, 9, 38, 39}
 PRICE = 10_000
 MIN_JACKPOT = 30e9
 WAIT_HOUR = 10  # until then, wait for last night's result: a won jackpot changes which game to buy
-OPEN_HOUR, CLOSE_HOUR = 6, 17  # Vietnam time; draws are at 18:00
+CLOSE_HOUR = 17  # Vietnam time; from here on the next pick is for tomorrow. Draws are at 18:00
 # game: total combinations, minimum jackpot, [(winning combinations, fixed prize)]
 ODDS = {
     "645": (8145060, 12e9, [(234, 10e6), (11115, 300e3), (182780, 30e3)]),
@@ -99,6 +99,11 @@ def next_draw(g, day):
     return day
 
 
+def target_day(now):
+    """The day the next automatic purchase (14:00) falls on: today, or tomorrow once sales are closing."""
+    return now.date() + dt.timedelta(days=now.hour >= CLOSE_HOUR)
+
+
 def buy_day(p):
     return p.get("buy") or p["date"]
 
@@ -144,24 +149,23 @@ def remind(picks, now, notify):
 
 
 def publish(now, skip="", notify=None):
-    """Write data/today.txt, which the phone reads once a day: the message buying today's pick, or a line
-    starting with "-" when there is nothing to buy (no pick yet, sales closing, a ticket bought today, or
-    `skip`: the reason the jackpot rule says to buy nothing, announced once)."""
-    today = now.date().isoformat()
+    """Write data/today.txt, which the phone reads once a day at 14:00: the message buying that day's pick
+    (tomorrow's from CLOSE_HOUR on), or a line starting with "-" when there is nothing to buy (no pick yet,
+    already bought, or `skip`: the reason the jackpot rule says to buy nothing, announced once)."""
+    today = target_day(now).isoformat()
     old = open(TODAY).read() if os.path.exists(TODAY) else ""
     text = "-"
     p = next((p for p in load() if buy_day(p) == today), None)
-    if now.hour < CLOSE_HOUR:
-        if p:
-            if not bought(p, today):
-                text = smstext(p)
-        elif skip or old == "- " + today:
-            text = "- " + today
+    if p:
+        if not bought(p, today):
+            text = smstext(p)
+    elif skip or old == "- " + today:
+        text = "- " + today
     if text != old:
         with open(TODAY, "w") as f:
             f.write(text)
         if skip and text == "- " + today and notify:
-            notify("Hôm nay không mua vé", skip, ["no_entry_sign"], priority=3)
+            notify("%s không mua vé" % ("Hôm nay" if today == now.date().isoformat() else "Ngày mai"), skip, ["no_entry_sign"], priority=3)
 
 
 def smslink(p):
@@ -174,13 +178,15 @@ def smstext(p):
 
 
 def run(draws, meta, now, notify):
-    """Settle past picks and, while tickets are on sale, add and announce today's pick."""
+    """Settle past picks, then add and announce the next buying day's pick as soon as results allow."""
     picks = load()
     changed = settle(picks, draws)
-    today, skip = now.date(), ""
-    if OPEN_HOUR <= now.hour < CLOSE_HOUR and not any(buy_day(p) == today.isoformat() for p in picks):
-        if now.hour < WAIT_HOUR and not all(up_to_date(g, draws[g], meta, today) for g in tickets.N):
-            print("Chờ đủ kết quả hôm qua rồi mới chọn số.")
+    today, skip = target_day(now), ""
+    tomorrow = today != now.date()
+    if not any(buy_day(p) == today.isoformat() for p in picks):
+        # late results only hold the pick back until WAIT_HOUR of the buying day itself
+        if (tomorrow or now.hour < WAIT_HOUR) and not all(up_to_date(g, draws[g], meta, today) for g in tickets.N):
+            print("Chờ đủ kết quả rồi mới chọn số.")
         else:
             jackpots = {g: jackpot_now(g, draws[g], meta) for g in tickets.N}
             state = "Mega %s, Power %s" % (ty(jackpots["645"]), ty(jackpots["655"]))
@@ -202,12 +208,14 @@ def run(draws, meta, now, notify):
                     "Mega" if other == "645" else "Power", ty(jackpots[other]), ty(MIN_JACKPOT))
                 if not why and today.weekday() == 0:
                     why = "\nThứ Hai không quay nên mua bên jackpot lớn hơn (%s)." % state
-                title = "Bộ số hôm nay · %s" % ("Mega 6/45" if g == "645" else "Power 6/55")
+                title = "Bộ số %s · %s" % ("ngày mai" if tomorrow else "hôm nay", "Mega 6/45" if g == "645" else "Power 6/55")
                 text = ("%s\nKỳ #%05d, quay 18:00 %s. Jackpot %s.%s"
                        % (" ".join("%02d" % x for x in pick["n"]), pick["ky"],
-                          "hôm nay" if day == today else "ngày %02d/%02d" % (day.day, day.month), ty(jackpots[g]), why))
-                notify(title, text + "\n14:00 điện thoại tự mua, bạn không cần làm gì.", ["game_die"], hash_="#homnay",
-                       priority=3, private=True) or notify(title, text, ["game_die"], hash_="#homnay", priority=3)
+                          "hôm nay" if day == now.date() else "ngày %02d/%02d" % (day.day, day.month), ty(jackpots[g]), why))
+                auto = "" if not tomorrow and now.hour >= 14 else "\n14:00%s điện thoại tự mua, bạn không cần làm gì." % (" mai" if tomorrow else "")
+                level = 3 if now.hour >= 6 else 2  # silent at night
+                notify(title, text + auto, ["game_die"], hash_="#homnay", priority=level, private=True) or notify(
+                    title, text, ["game_die"], hash_="#homnay", priority=level)
     changed = remind(picks, now, notify) or changed
     if changed:
         with open(STORE, "w") as f:
