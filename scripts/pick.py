@@ -213,6 +213,8 @@ def run(draws, meta, now, notify):
                        % (" ".join("%02d" % x for x in pick["n"]), pick["ky"],
                           "hôm nay" if day == now.date() else "ngày %02d/%02d" % (day.day, day.month), ty(jackpots[g]), why))
                 auto = "" if not tomorrow and now.hour >= 14 else "\n14:00%s điện thoại tự mua, bạn không cần làm gì." % (" mai" if tomorrow else "")
+                last = tickets.recap(draws, now.date().isoformat()) if tomorrow else ""
+                auto += "\n\nKết quả tối nay\n" + last if last else ""
                 level = 3 if now.hour >= 6 else 2  # silent at night
                 notify(title, text + auto, ["game_die"], hash_="#homnay", priority=level, private=True) or notify(
                     title, text, ["game_die"], hash_="#homnay", priority=level)

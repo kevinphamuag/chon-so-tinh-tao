@@ -178,6 +178,67 @@ def pair_up(nums):
     return ", ".join("%02d" % x for x in nums)
 
 
+def describe(g, d, mine):
+    """Title, message lines and tags telling how the tickets `mine` did in draw `d`."""
+    ky = d[0]
+    bonus = d[8] if g == "655" and len(d) > 8 else None
+    wins, total, jackpots, lines, hits = {}, 0, [], [], []
+    for t in mine:
+        hit = sorted(set(t["n"]) & set(d[2:8]))
+        hits.append(hit)
+        names = {}
+        for combo in itertools.combinations(t["n"], 6):
+            name, value = prize_of(g, combo, d)
+            if name:
+                names[name] = names.get(name, 0) + 1
+                wins[name] = wins.get(name, 0) + 1
+                if value is None:
+                    jackpots.append(name)
+                else:
+                    total += value
+        got = "trùng %s" % pair_up(hit) if hit else "không trùng số nào"
+        if bonus in t["n"]:
+            got += " và số đặc biệt %02d" % bonus
+        lines.append((" ".join("%02d" % x for x in t["n"]), got, ", ".join(names)))
+    head = "%s #%05d: " % ("Mega" if g == "645" else "Power", ky)
+    drawn = "Kết quả: " + " ".join("%02d" % x for x in d[2:8]) + (" + %02d" % bonus if bonus else "")
+    if wins:
+        prize = ", ".join(("%d× " % c if c > 1 else "") + n for n, c in wins.items())
+        title = head + "TRÚNG %s!" % prize
+        parts = ([money(total)] if total else []) + (["giải %s theo giá trị Vietlott công bố" % "/".join(sorted(set(jackpots)))] if jackpots else [])
+        body = ["Tiền thưởng: " + " + ".join(parts) + " (trước thuế)"]
+        body += ["Vé %s: %s%s" % (n, got, " → " + p if p else "") for n, got, p in lines]
+        body += [drawn, "Nhớ kiểm tra và nhận thưởng trên app Vietlott SMS."]
+        tags = ["tada", "moneybag"]
+    else:
+        if len(mine) == 1:
+            title = head + ("chỉ " if hits[0] else "") + lines[0][1]
+            body = ["Vé: " + lines[0][0], drawn]
+        else:
+            title = head + "%d vé không có giải" % len(mine)
+            body = ["%s: %s" % (n, ("chỉ " if h else "") + got) for (n, got, _), h in zip(lines, hits)] + [drawn]
+        tags = ["ticket"]
+    return title, body, tags
+
+
+def draw_of(t, draws):
+    return next((r for r in draws.get(t["g"], []) if (t.get("ky") and r[0] == t["ky"]) or (not t.get("ky") and t.get("date") == r[1])), None)
+
+
+def recap(draws, day):
+    """The results of the tickets drawn on `day` as text, to repeat in a later message: a push can get lost."""
+    groups = {}
+    for t in load():
+        d = draw_of(t, draws)
+        if d and d[1] == day:
+            groups.setdefault((t["g"], d[0]), (d, []))[1].append(t)
+    out = []
+    for (g, _), (d, mine) in groups.items():
+        title, body, _ = describe(g, d, mine)
+        out.append("\n".join([title] + body))
+    return "\n\n".join(out)
+
+
 def check(draws, meta, notify):
     """Notify the result of the stored tickets whose draw is now in `draws`, one message per draw.
     Returns True if tickets changed."""
@@ -186,48 +247,12 @@ def check(draws, meta, notify):
     for t in tickets:
         if t.get("notified"):
             continue
-        d = next((r for r in draws.get(t["g"], []) if (t.get("ky") and r[0] == t["ky"]) or (not t.get("ky") and t.get("date") == r[1])), None)
+        d = draw_of(t, draws)
         if d:
             groups.setdefault((t["g"], d[0]), (d, []))[1].append(t)
     changed = False
     for (g, ky), (d, mine) in groups.items():
-        bonus = d[8] if g == "655" and len(d) > 8 else None
-        wins, total, jackpots, lines, hits = {}, 0, [], [], []
-        for t in mine:
-            hit = sorted(set(t["n"]) & set(d[2:8]))
-            hits.append(hit)
-            names = {}
-            for combo in itertools.combinations(t["n"], 6):
-                name, value = prize_of(g, combo, d)
-                if name:
-                    names[name] = names.get(name, 0) + 1
-                    wins[name] = wins.get(name, 0) + 1
-                    if value is None:
-                        jackpots.append(name)
-                    else:
-                        total += value
-            got = "trùng %s" % pair_up(hit) if hit else "không trùng số nào"
-            if bonus in t["n"]:
-                got += " và số đặc biệt %02d" % bonus
-            lines.append((" ".join("%02d" % x for x in t["n"]), got, ", ".join(names)))
-        head = "%s #%05d: " % ("Mega" if g == "645" else "Power", ky)
-        drawn = "Kết quả: " + " ".join("%02d" % x for x in d[2:8]) + (" + %02d" % bonus if bonus else "")
-        if wins:
-            prize = ", ".join(("%d× " % c if c > 1 else "") + n for n, c in wins.items())
-            title = head + "TRÚNG %s!" % prize
-            parts = ([money(total)] if total else []) + (["giải %s theo giá trị Vietlott công bố" % "/".join(sorted(set(jackpots)))] if jackpots else [])
-            body = ["Tiền thưởng: " + " + ".join(parts) + " (trước thuế)"]
-            body += ["Vé %s: %s%s" % (n, got, " → " + p if p else "") for n, got, p in lines]
-            body += [drawn, "Nhớ kiểm tra và nhận thưởng trên app Vietlott SMS."]
-            tags = ["tada", "moneybag"]
-        else:
-            if len(mine) == 1:
-                title = head + ("chỉ " if hits[0] else "") + lines[0][1]
-                body = ["Vé: " + lines[0][0], drawn]
-            else:
-                title = head + "%d vé không có giải" % len(mine)
-                body = ["%s: %s" % (n, ("chỉ " if h else "") + got) for (n, got, _), h in zip(lines, hits)] + [drawn]
-            tags = ["ticket"]
+        title, body, tags = describe(g, d, mine)
         if notify(title, "\n".join(body), tags, hash_="#ve", private=True):
             for t in mine:
                 t["notified"] = True
