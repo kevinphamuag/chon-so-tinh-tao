@@ -1,5 +1,5 @@
 {
- "updatedAt": "2026-12-29T11:19:26Z",
+ "updatedAt": "2026-12-29T11:22:41Z",
  "jackpot645": 23449764000,
  "jackpot655": 102002808000,
  "jackpotAt": "2026-12-27",
@@ -15,7 +15,7 @@
    "date": "2026-12-29",
    "jackpot": 102002808000,
    "winners": null,
-   "tries": 0,
+   "tries": 1,
    "winners2": null
   }
  },
