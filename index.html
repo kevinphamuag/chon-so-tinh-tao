@@ -285,18 +285,16 @@ function boughtAt(t) {  // Vietnam time
 }
 // the same numbers on the other game: the first draw a ticket bought at that moment would have entered
 function otherGame(t) {
-  const g = t.g === "645" ? "655" : "645", N = GAMES[g].N, [y, m, day] = t.target.split("-").map(Number);
+  const g = t.g === "645" ? "655" : "645", [y, m, day] = t.target.split("-").map(Number);
   const at = Math.min(boughtAt(t).getTime(), new Date(y, m - 1, day, 12).getTime());  // pasted in after the draw
   const date = isoOf(nextDraw(g, new Date(at + 30 * 60000))), d = draws(g).find(x => x.date === date);
   let h = '<div class="other g' + g + '"><div class="row between"><b class="small">Nếu mua ' + GAMES[g].name + "</b>";
   if (!d) return h + '<span class="chip neutral">' + (date < isoOf(vnNow()) ? "Đang chờ kết quả" : "Chưa quay") + '</span></div><div class="small muted">Quay ' + dowOf(date) + " " + dmy(date) + "</div></div>";
-  const z = checkTicket(g, t.n, d), hit = d.n.filter(n => t.n.includes(n)), over = t.n.filter(n => n > N);
-  h += '<span class="chip ' + (z.name ? 'good">' + prizeText(z) : 'neutral">Không trúng') + "</span></div>" +
+  const z = checkTicket(g, t.n, d), hit = d.n.filter(n => t.n.includes(n));
+  h += (z.name ? '<span class="chip good">' + prizeText(z) + "</span>" : "") + "</div>" +
     '<div class="cap">Kết quả kỳ ' + kyOf(d.id) + " · " + dmy(d.date) + "</div>" +
     '<div class="balls">' + d.n.map(n => ball(n, hit.includes(n) ? "sm" : "sm miss")).join("") +
-      (d.b ? '<span class="plus">+</span>' + ball(d.b, hit.length >= 5 && t.n.includes(d.b) ? "sm bonus" : "sm miss") : "") + "</div>" +
-    '<div class="small muted">' + (hit.length ? "Trùng " + hit.length + " số: <b>" + hit.map(pad).join(", ") + "</b>" : "Không trùng số nào") +
-      (over.length ? "<br>" + GAMES[g].name + " chỉ có số tới " + N + ", nên " + over.map(pad).join(", ") + " phải thay bằng số khác." : "") + "</div>";
+      (d.b ? '<span class="plus">+</span>' + ball(d.b, hit.length >= 5 && t.n.includes(d.b) ? "sm bonus" : "sm miss") : "") + "</div>";
   return h + "</div>";
 }
 function ticketsCard() {
