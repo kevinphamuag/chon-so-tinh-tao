@@ -74,6 +74,7 @@ button { cursor: pointer; }
 :root[data-theme="dark"] .ball.bonus { color: #0E131B; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ball.bonus { color: #0E131B; } }
 .ball.miss { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); }
+.cap { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .plus { color: var(--muted); font-weight: 600; }
 
 .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 9px 14px; font-weight: 600; font-size: 14px; }
@@ -254,7 +255,7 @@ function resultsCard() {
   return '<section class="card" id="ketqua"><h2 style="margin-bottom:12px">Kết quả mới nhất</h2>' + list.map(({ g, d }) => {
     const inf = drawInfo(g), pd = prevDraw(g), jn = g === "655" ? "Jackpot 1" : "Jackpot";
     let h = '<div class="item g' + g + '"><div class="row between"><span class="chip game">' + GAMES[g].name + '</span><span class="small muted">' + kyOf(d.id) + " · " + dowOf(d.date) + " " + dmy(d.date) + "</span></div>" +
-      '<div class="balls">' + d.n.map(n => ball(n, "sm")).join("") + (d.b ? '<span class="plus">+</span>' + ball(d.b, "sm bonus") : "") + "</div>";
+      '<div class="balls">' + drawnBalls(d) + "</div>";
     const mine = bought().filter(t => t.g === g && t.target === d.date).map(t => checkTicket(g, t.n, d)), won = mine.filter(z => z.value);
     if (won.length) h += '<div><span class="chip good" style="font-size:14px">Bạn trúng ' + prizeText({ name: won.map(z => z.name).join(", "), value: won.reduce((a, z) => a + z.value, 0), jackpot: won.some(z => z.jackpot) }) + "</span></div>";
     else if (mine.length) h += '<p class="p small">Bạn có ' + mine.length + " vé kỳ này, không trúng.</p>";
@@ -266,6 +267,7 @@ function resultsCard() {
     return h + "</div>";
   }).join("") + "</section>";
 }
+function drawnBalls(d) { return d.n.map(n => ball(n, "sm")).join("") + (d.b ? '<span class="plus">+</span>' + ball(d.b, "sm bonus") : ""); }
 function prizeText(z) { return esc(z.name) + (z.jackpot ? "" : " · " + money(z.value)); }
 
 // last bought first; `at` is when the server got the ticket, savedAt when this phone did
@@ -291,8 +293,9 @@ function ticketsCard() {
   h += (S.showAll ? rows : rows.slice(0, SHOWN)).map(({ t, d, z }) =>
     '<div class="item ticket g' + t.g + '"><div class="row between"><span class="chip game">' + GAMES[t.g].name + "</span>" +
       (!z ? '<span class="chip neutral">' + (t.target < isoOf(vnNow()) ? "Đang chờ kết quả" : "Chưa quay") + "</span>" : z.name ? '<span class="chip good">' + prizeText(z) + "</span>" : '<span class="chip neutral">Không trúng</span>') + "</div>" +
-    '<div class="balls">' + t.n.map(n => ball(n, d && !d.n.includes(n) ? "sm miss" : "sm")).join("") + "</div>" +
-    '<div class="small muted">Mua ' + boughtOn(t) + " · " + (d ? "Kỳ " + kyOf(d.id) + ", trùng " + z.m + " số" : "Quay " + dowOf(t.target) + " " + dmy(t.target)) + (t.n.length > 6 ? " · Bao " + t.n.length : "") + "</div>" +
+    (d ? '<div><div class="cap">Kết quả kỳ ' + kyOf(d.id) + '</div><div class="balls">' + drawnBalls(d) + "</div></div>" : "") +
+    '<div><div class="cap">Vé của bạn</div><div class="balls">' + t.n.map(n => ball(n, d && !d.n.includes(n) ? "sm miss" : "sm")).join("") + "</div></div>" +
+    '<div class="small muted">Mua ' + boughtOn(t) + " · " + (d ? "Quay " + dmy(d.date) + " · Trùng " + z.m + " số" : "Quay " + dowOf(t.target) + " " + dmy(t.target)) + (t.n.length > 6 ? " · Bao " + t.n.length : "") + "</div>" +
     (S.editing ? '<div><button class="btn' + (S.confirmDel === t.id ? " danger" : "") + '" data-del="' + esc(t.id) + '">' + (S.confirmDel === t.id ? "Bấm lần nữa để xóa" : "Xóa") + "</button></div>" : "") + "</div>").join("");
   if (rows.length > SHOWN && !S.showAll) h += '<button class="btn wide" data-act="all">Xem tất cả ' + rows.length + " vé</button>";
   return h + "</section>";
