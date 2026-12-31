@@ -1,7 +1,7 @@
 {
   "name": "Chọn Số Tỉnh Táo",
   "short_name": "Chọn Số",
-  "description": "Chọn số Vietlott Mega 6/45 và Power 6/55: thống kê, kiểm chứng, xác suất thật và trợ lý AI.",
+  "description": "Bộ số mua mỗi ngày, kết quả Vietlott và lịch sử vé đã mua.",
   "lang": "vi",
   "start_url": "./",
   "scope": "./",

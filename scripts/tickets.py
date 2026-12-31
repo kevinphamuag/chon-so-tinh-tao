@@ -148,9 +148,6 @@ def add_from_sms(text):
             tickets.append(dict(t, added=now))
             have.add(k)
             added += 1
-    # keep only recent tickets
-    cutoff = (dt.date.today() - dt.timedelta(days=60)).isoformat()
-    tickets = [t for t in tickets if (t.get("date") or t["added"][:10]) >= cutoff]
     save(tickets)
     print("Đã lưu %d vé mới (tổng %d)." % (added, len(tickets)))
     return added

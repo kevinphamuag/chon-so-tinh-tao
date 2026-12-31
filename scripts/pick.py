@@ -6,7 +6,6 @@ is drawn; with none, buy nothing. Mondays have no draw: with both above it, buy 
 
 Every combination has the same chance of winning, so the pick is random; the only thing it
 optimises is avoiding combinations many people play, which makes sharing a prize less likely.
-The rules mirror popularity() in index.html.
 """
 import datetime as dt
 import urllib.parse
