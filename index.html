@@ -48,6 +48,7 @@ body { margin: 0; }
   color-scheme: dark;
 }
 body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 15px; line-height: 1.5; }
+.g645 { --game: var(--mega); --game-soft: var(--mega-soft); }
 .g655 { --game: var(--power); --game-soft: var(--power-soft); }
 * { box-sizing: border-box; }
 button, textarea { font: inherit; color: inherit; }
@@ -74,6 +75,9 @@ button { cursor: pointer; }
 :root[data-theme="dark"] .ball.bonus { color: #0E131B; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ball.bonus { color: #0E131B; } }
 .ball.miss { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); }
+.other { display: flex; flex-direction: column; gap: 6px; background: var(--surface-2); border-radius: 10px; padding: 10px 12px; }
+.other .chip.neutral { background: var(--surface); }
+.other .cap { margin: 0; }
 .cap { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .plus { color: var(--muted); font-weight: 600; }
 
@@ -275,7 +279,26 @@ function bought() {
   const at = t => Date.parse(t.at || t.savedAt) || 0;
   return S.tickets.filter(t => t.src === "sms").sort((a, b) => at(b) - at(a));
 }
-function boughtOn(t) { const d = new Date(t.at || t.savedAt); return dmy(isoOf(new Date(d.getTime() + (d.getTimezoneOffset() + 420) * 60000))); }
+function boughtAt(t) {  // Vietnam time
+  const d = new Date(t.at || t.savedAt);
+  return new Date(d.getTime() + (d.getTimezoneOffset() + 420) * 60000);
+}
+// the same numbers on the other game: the first draw a ticket bought at that moment would have entered
+function otherGame(t) {
+  const g = t.g === "645" ? "655" : "645", N = GAMES[g].N, [y, m, day] = t.target.split("-").map(Number);
+  const at = Math.min(boughtAt(t).getTime(), new Date(y, m - 1, day, 12).getTime());  // pasted in after the draw
+  const date = isoOf(nextDraw(g, new Date(at + 30 * 60000))), d = draws(g).find(x => x.date === date);
+  let h = '<div class="other g' + g + '"><div class="row between"><b class="small">Nếu mua ' + GAMES[g].name + "</b>";
+  if (!d) return h + '<span class="chip neutral">' + (date < isoOf(vnNow()) ? "Đang chờ kết quả" : "Chưa quay") + '</span></div><div class="small muted">Quay ' + dowOf(date) + " " + dmy(date) + "</div></div>";
+  const z = checkTicket(g, t.n, d), hit = d.n.filter(n => t.n.includes(n)), over = t.n.filter(n => n > N);
+  h += '<span class="chip ' + (z.name ? 'good">' + prizeText(z) : 'neutral">Không trúng') + "</span></div>" +
+    '<div class="cap">Kết quả kỳ ' + kyOf(d.id) + " · " + dmy(d.date) + "</div>" +
+    '<div class="balls">' + d.n.map(n => ball(n, hit.includes(n) ? "sm" : "sm miss")).join("") +
+      (d.b ? '<span class="plus">+</span>' + ball(d.b, hit.length >= 5 && t.n.includes(d.b) ? "sm bonus" : "sm miss") : "") + "</div>" +
+    '<div class="small muted">' + (hit.length ? "Trùng " + hit.length + " số: <b>" + hit.map(pad).join(", ") + "</b>" : "Không trùng số nào") +
+      (over.length ? "<br>" + GAMES[g].name + " chỉ có số tới " + N + ", nên " + over.map(pad).join(", ") + " phải thay bằng số khác." : "") + "</div>";
+  return h + "</div>";
+}
 function ticketsCard() {
   const mine = bought();
   let h = '<section class="card" id="ve"><div class="row between"><h2>Vé đã mua</h2><span class="small muted">' + mine.length + " vé</span></div>";
@@ -295,7 +318,7 @@ function ticketsCard() {
       (!z ? '<span class="chip neutral">' + (t.target < isoOf(vnNow()) ? "Đang chờ kết quả" : "Chưa quay") + "</span>" : z.name ? '<span class="chip good">' + prizeText(z) + "</span>" : '<span class="chip neutral">Không trúng</span>') + "</div>" +
     (d ? '<div><div class="cap">Kết quả kỳ ' + kyOf(d.id) + '</div><div class="balls">' + drawnBalls(d) + "</div></div>" : "") +
     '<div><div class="cap">Vé của bạn</div><div class="balls">' + t.n.map(n => ball(n, d && !d.n.includes(n) ? "sm miss" : "sm")).join("") + "</div></div>" +
-    '<div class="small muted">Mua ' + boughtOn(t) + " · " + (d ? "Quay " + dmy(d.date) + " · Trùng " + z.m + " số" : "Quay " + dowOf(t.target) + " " + dmy(t.target)) + (t.n.length > 6 ? " · Bao " + t.n.length : "") + "</div>" +
+    '<div class="small muted">Mua ' + dmy(isoOf(boughtAt(t))) + " · " + (d ? "Quay " + dmy(d.date) + " · Trùng " + z.m + " số" : "Quay " + dowOf(t.target) + " " + dmy(t.target)) + (t.n.length > 6 ? " · Bao " + t.n.length : "") + "</div>" + otherGame(t) +
     (S.editing ? '<div><button class="btn' + (S.confirmDel === t.id ? " danger" : "") + '" data-del="' + esc(t.id) + '">' + (S.confirmDel === t.id ? "Bấm lần nữa để xóa" : "Xóa") + "</button></div>" : "") + "</div>").join("");
   if (rows.length > SHOWN && !S.showAll) h += '<button class="btn wide" data-act="all">Xem tất cả ' + rows.length + " vé</button>";
   return h + "</section>";
