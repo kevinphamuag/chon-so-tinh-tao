@@ -287,7 +287,7 @@ def money_vn(v):
     return format(int(v), ",").replace(",", ".") + " đ"
 
 
-def notify(title, message, tags=None, hash_="", priority=4, private=False, click=None):
+def notify(title, message, tags=None, hash_="", priority=4, private=False, click=None, delay=None):
     """Push a phone notification through ntfy.sh. `private` uses the owner's secret topic and keeps
     the title out of the public run log."""
     import tickets
@@ -295,7 +295,7 @@ def notify(title, message, tags=None, hash_="", priority=4, private=False, click
     if not topic:
         return False
     body = json.dumps({"topic": topic, "title": title, "message": message, "tags": tags or [],
-                       "priority": priority, "click": click or APP_URL + hash_}).encode()
+                       "priority": priority, "click": click or APP_URL + hash_, **({"delay": delay} if delay else {})}).encode()
     headers = {"Content-Type": "application/json"}
     if NTFY_TOKEN:
         headers["Authorization"] = "Bearer " + NTFY_TOKEN

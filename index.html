@@ -768,12 +768,17 @@ function targetFor(g, savedAt) {
   const d = new Date(savedAt), vn = new Date(d.getTime() + (d.getTimezoneOffset() + 420) * 60000);
   return isoOf(nextDraw(g, new Date(vn.getTime() + 30 * 60000)));
 }
+// last bought first; `at` is when the server got the ticket, savedAt when this phone did
+function newestTickets() {
+  const at = t => Date.parse(t.at || t.savedAt) || 0;
+  return S.tickets.slice().sort((a, b) => at(b) - at(a));
+}
 function viewTickets() {
   if (!S.tickets.length) {
     return smsCard() + '<section class="card stack" style="gap:10px"><h2>Chưa có vé nào</h2><p class="lead">Dán tin nhắn mua vé ở trên, hoặc vào mục Chọn số rồi bấm “Lưu vé”. App sẽ tự dò kết quả khi có kỳ quay mới.</p><div><button class="btn" data-tab-go="pick">Đi tới Chọn số</button></div>' + storageNote() + "</section>";
   }
   let h = smsCard() + ledgerCard() + '<section class="card"><div class="row between" style="margin-bottom:6px"><h2>Vé đã lưu</h2><span class="small muted">' + S.tickets.length + " vé</span></div>";
-  for (const t of S.tickets) {
+  for (const t of newestTickets()) {
     const D = draws(t.g), d = D.find(x => x.date === t.target), G = GAMES[t.g];
     let status, chip, nums;
     if (d) {
@@ -937,7 +942,7 @@ function importTickets(list) {
   const have = new Set(byKey.keys());
   const fresh = list.filter(t => !have.has(ticketKey(t))).map((t, i) => ({
     id: "t" + Date.now().toString(36) + i + rnd(1e6).toString(36), g: t.g, n: t.n, savedAt: now, target: t.target,
-    ky: t.ky || undefined, code: t.code || undefined, src: "sms"
+    ky: t.ky || undefined, code: t.code || undefined, at: t.at || undefined, src: "sms"
   }));
   if (fresh.length) S.tickets = fresh.concat(S.tickets);
   if (fresh.length || confirmed) setLocalTickets(S.tickets);
@@ -1000,7 +1005,7 @@ async function syncTickets(force) {
   if (!S.ready || (!force && Date.now() - syncAt < 60000)) return;
   syncAt = Date.now();
   const before = S.syncState;
-  let r = null;
+  let r = null, retimed = false;
   const key = load("pair", "") || S.aiKey;
   if (!key) S.syncState = "nokey";
   else {
@@ -1008,18 +1013,21 @@ async function syncTickets(force) {
     try { const res = await fetch(TICKETS_URL, { cache: "no-store" }); if (res.ok) blob = await res.text(); } catch (e) {}
     if (blob == null) S.syncState = "offline";
     else try {
-      const list = (await decryptTickets(blob, key)).map(t => ({ g: t.g, n: t.n, ky: t.ky, target: t.date || drawDateFor(t.g, t.ky) })).filter(t => GAMES[t.g] && t.target);
+      const list = (await decryptTickets(blob, key)).map(t => ({ g: t.g, n: t.n, ky: t.ky, at: t.added, target: t.date || drawDateFor(t.g, t.ky) })).filter(t => GAMES[t.g] && t.target);
       // each server ticket is brought in once, so one deleted here does not come back
       let seen = []; try { seen = JSON.parse(load("synced", "[]")); } catch (e) {}
       const fresh = list.filter(t => !seen.includes(ticketKey(t)));
       if (fresh.length) { r = importTickets(fresh); save("synced", JSON.stringify(list.map(ticketKey))); }
+      const times = new Map(list.map(t => [ticketKey(t), t.at]));
+      for (const t of S.tickets) { const at = times.get(ticketKey(t)); if (at && t.at !== at) { t.at = at; retimed = true; } }
+      if (retimed) setLocalTickets(S.tickets);
       // same name as private_topic() in scripts/tickets.py
       S.ntfyTopic = "ve-" + (await sha256hex("ntfy/" + await ticketPass(key))).slice(0, 24);
       S.syncState = "ok";
     } catch (e) { S.syncState = "badkey"; }
   }
   const changed = r && (r.added || r.confirmed), typing = /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || "");
-  if (!typing && (changed || (S.tab === "tickets" && S.syncState !== before))) render();
+  if (!typing && (changed || (retimed && S.tab === "tickets") || (S.tab === "tickets" && S.syncState !== before))) render();
   if (changed) toast(importMsg(r));
 }
 function syncNote() {
@@ -1141,7 +1149,7 @@ function aiContext(fresh) {
   if (fresh) ctx.ve_app_vua_tao_ngau_nhien = fresh.map(t => ({ so: t, muc_pho_bien: popularity(g, t).label }));
   const daily = S.dailyPicks.filter(p => p.g === g).slice(-1)[0];
   if (daily) ctx.bo_so_app_de_xuat = { ngay: daily.date, so: daily.n, cach_chon: "ngẫu nhiên, tránh bộ nhiều người mua; không có khả năng trúng cao hơn bộ khác" };
-  const mine = S.tickets.filter(t => t.g === g).slice(0, 10);
+  const mine = newestTickets().filter(t => t.g === g).slice(0, 10);
   if (mine.length) ctx.ve_da_luu = mine.map(t => { const d = D.find(x => x.date === t.target); const pz = d ? prizeFor(g, t.n, d) : null; return { so: t.n, ky_ngay: t.target, ket_qua: pz ? (pz.name || "không trúng") + ", trùng " + pz.m : "chưa quay" }; });
   return ctx;
 }

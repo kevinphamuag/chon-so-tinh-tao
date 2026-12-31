@@ -226,7 +226,7 @@ def draw_of(t, draws):
 
 
 def recap(draws, day):
-    """The results of the tickets drawn on `day` as text, to repeat in a later message: a push can get lost."""
+    """One line per draw on `day` that had tickets, to open the evening message with."""
     groups = {}
     for t in load():
         d = draw_of(t, draws)
@@ -234,9 +234,8 @@ def recap(draws, day):
             groups.setdefault((t["g"], d[0]), (d, []))[1].append(t)
     out = []
     for (g, _), (d, mine) in groups.items():
-        title, body, _ = describe(g, d, mine)
-        out.append("\n".join([title] + body))
-    return "\n\n".join(out)
+        out.append(describe(g, d, mine)[0])
+    return "\n".join(out)
 
 
 def check(draws, meta, notify):
@@ -254,6 +253,8 @@ def check(draws, meta, notify):
     for (g, ky), (d, mine) in groups.items():
         title, body, tags = describe(g, d, mine)
         if notify(title, "\n".join(body), tags, hash_="#ve", private=True):
+            # the phone sometimes never gets the first push, so the same message goes out once more
+            notify(title, "\n".join(body), tags, hash_="#ve", private=True, delay="5m")
             for t in mine:
                 t["notified"] = True
             changed = True
